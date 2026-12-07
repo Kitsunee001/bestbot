@@ -15,6 +15,32 @@ use `BestBot.exe` on your PC (menu 2). This is research, not investment advice.*
    - On your PC, save it as a user environment variable named `QTR_WEBHOOK_URL`: search Windows for *environment variables* → *Edit environment variables for your account* → *New*.
    - On a server, paste it into `bestbot.env` (step B4).
 
+## Option C: GitHub Actions (no card, set up 2026-12-07)
+BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.github/workflows/bestbot.yml` runs it on a schedule. Each run does one pass of the live signals, then saves the state, the minute bars and the logs back to the repository.
+
+**When it runs (New York time):**
+- every 30 minutes from 10:00 to 15:30 on weekdays, for the US Tech 100 checks;
+- once around 15:47, for the close reminder;
+- once after the close, to save the day's minute bars and the paper results;
+- every day after 00:20 UTC, for bitcoin.
+
+**Delays:** GitHub often starts scheduled runs 3–10 minutes late, sometimes much later. Each alert says which check it belongs to, so you can see how late it is.
+
+**Phone alerts:** in the repository on github.com, open *Settings → Secrets and variables → Actions → New repository secret*. Name it `QTR_WEBHOOK_URL` and paste your Discord webhook URL as the value.
+
+**See what it did:**
+- the *Actions* tab shows every run and its log;
+- `logs/alerts/alerts.jsonl` holds the alerts;
+- `logs/paper/runs.jsonl` holds the paper results.
+
+**Run it now:** *Actions → BestBot → Run workflow*.
+
+**Stop it:** *Actions → BestBot → … → Disable workflow*.
+
+**Cost:** about 450 runs a month at 1–2 minutes each, within the 2,000 free minutes a private repository gets on GitHub's Free plan.
+
+**Updating the code from your PC:** in the BestBot folder, run `git pull`, make the change, commit, then `git push`.
+
 ## Option A: your own PC
 **When it's enough:** your PC is on during US trading hours (16:00–22:00 Paris time), and once a day after 01:10 Paris time for bitcoin. After a restart it catches up and tells you the current target.
 
