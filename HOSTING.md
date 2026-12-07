@@ -26,6 +26,27 @@ BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.
 
 **Delays:** GitHub often starts scheduled runs 3–10 minutes late, sometimes much later. Each alert says which check it belongs to, so you can see how late it is.
 
+### On-time runs from this PC (set up 2026-12-07; works now)
+This PC starts the hosted check at each slot. The Windows task **BestBot timer** runs `tools\pc_timer.py` every 5 minutes. When a slot is due, it starts the workflow through the GitHub CLI, which is already signed in on this PC. The hosted run has the Discord webhook, so alerts reach your phone. The task never trades and stores no credential.
+
+**Slots (UTC):**
+- weekdays: :05 and :35 from 13:05 to 20:35 for the US Tech 100 checks;
+- weekdays: 19:45 and 20:45 for the close reminder;
+- weekdays: 21:30, after the close;
+- every day: 00:25 for the crypto check.
+
+A missed slot is still started up to 25 minutes late.
+
+**Needs:** the PC on, you logged in, and the lid open. Sleep is set to "never" on this PC.
+
+**Log:** `%LOCALAPPDATA%\BestBot\pc_timer.log`.
+
+**Reinstall:** `tools\install_pc_timer.ps1`.
+
+**Remove:** in PowerShell, `Unregister-ScheduledTask -TaskName "BestBot timer"`.
+
+**When the PC is off:** the cron-job.org timer below keeps runs on time, and it can run alongside this one. The alert state stops a second run from repeating an alert.
+
 ### On-time runs with an outside timer (cron-job.org, free)
 GitHub's own schedule can start runs late or skip them. A free timer can start the same workflow at each slot instead. You create the token and the timer yourself. Never paste the token into a chat or a file.
 
