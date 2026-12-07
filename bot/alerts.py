@@ -374,6 +374,13 @@ def main(argv=None):
     out = Alerts(quiet=a.quiet)
     if a.test:
         out.send("Test alert", "If you can read this, alerts reach you.", "test")
+        n = out.notifier
+        if n.webhook and n.last_error:                      # BestBot (2026-12-07): say whether it was delivered
+            raise SystemExit(f"The test alert did NOT reach the webhook: {n.last_error}.")
+        if n.webhook:
+            print(f"The webhook accepted the test alert (HTTP {n.last_status}).", flush=True)
+        elif not a.quiet:
+            print("No webhook is set (QTR_WEBHOOK_URL), so the alert went only to this PC.", flush=True)
         return
     check_freeze(out)
     a.stop_k = us100_stop_setting()

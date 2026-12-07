@@ -373,3 +373,35 @@ def test_alerted_trades_stop_for_the_day_after_the_daily_loss(monkeypatch):
                 assert kinds[kinds.index("us100_daily_stop") + 1:] == []
             else:
                 assert "us100_daily_stop" not in kinds and kinds.count("us100") == len(by_day[d]), (d, kinds)
+
+
+# =============================================================================== Discord delivery
+def test_webhook_failures_are_reported_without_the_url(monkeypatch, capsys):
+    from bot import notifier as NT
+
+    class Answer:
+        def __init__(self, code, body=None):
+            self.status_code, self.body = code, body
+
+        def json(self):
+            if self.body is None:
+                raise ValueError("no JSON")
+            return self.body
+    url = "https://discord.com/api/webhooks/123/SECRET-TOKEN"
+    monkeypatch.setenv("QTR_WEBHOOK_URL", url)
+    n = NT.Notifier({"min_level": "INFO"})
+    monkeypatch.setattr(NT.requests, "post", lambda *a, **k: Answer(404, {"message": "Unknown Webhook", "code": 10015}))
+    n.send("WARNING", "title", "body")
+    seen = capsys.readouterr()
+    assert n.last_error == "HTTP 404 (Unknown Webhook)" and "FAILED" in seen.out and "make a new one" in seen.out
+    assert "SECRET" not in seen.out + seen.err
+    monkeypatch.setattr(NT.requests, "post", lambda *a, **k: Answer(204))
+    n.send("WARNING", "title", "body")
+    assert n.last_status == 204 and n.last_error is None
+
+    def unreachable(*a, **k):
+        raise NT.requests.ConnectionError(f"Max retries exceeded with url: {url}")
+    monkeypatch.setattr(NT.requests, "post", unreachable)
+    n.send("WARNING", "title", "body")
+    seen = capsys.readouterr()
+    assert n.last_error == "ConnectionError" and "SECRET" not in seen.out + seen.err

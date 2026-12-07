@@ -94,7 +94,8 @@ All of these are set in `config\capital.json`. Menu 5 shows the current values.
   - the backtest and optimization;
   - the paper results;
   - the live layer.
-- **`bot\`, `qtr\`, `research\`:** unchanged copies of the tested code from the research project (2026-12-07). `tests\` checks that BestBot reproduces the research results exactly at 1:1.
+- **`bot\`, `qtr\`, `research\`:** copies of the tested code from the research project (2026-12-07). The signal code is unchanged; `tests\` checks that BestBot reproduces the research results exactly at 1:1.
+  - BestBot extends three files: `bot\capital_com.py` (take-profits and the live-trading safeguards), `bot\notifier.py` (checks Discord's answer) and `bot\alerts.py` (the test alert says whether it was delivered).
 - **`data\`:** the data snapshots and saved minute bars.
 - **`results\`:** the backtest results and the experiment log.
 - **`deploy\`:** the server files.
