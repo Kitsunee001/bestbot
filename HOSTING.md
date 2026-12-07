@@ -22,7 +22,7 @@ BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.
 - every 30 minutes from 10:00 to 15:30 on weekdays, for the US Tech 100 checks;
 - once around 15:47, for the close reminder;
 - once after the close, to save the day's minute bars and the paper results;
-- every day after 00:20 UTC, for bitcoin.
+- every day after 00:25 UTC, for bitcoin.
 
 **Delays:** GitHub often starts scheduled runs 3–10 minutes late, sometimes much later. Each alert says which check it belongs to, so you can see how late it is.
 

@@ -1,6 +1,10 @@
 # BestBot on GitHub Actions: alerts and paper data only. It never places orders.
 # Each run is one pass of the live signals; the state, saved minute bars and logs are committed back to the repository.
 # Times are UTC. They cover New York's summer and winter hours. GitHub often starts scheduled runs a few minutes late.
+# GitHub runs the schedule as the account behind the last commit that changed these cron lines. That commit must be
+# authored by an account with write access to this repository: the owner's GitHub no-reply address
+# (id+login@users.noreply.github.com). Until 2026-12-07 the commits used another person's old-style no-reply address,
+# and no scheduled run ever started.
 name: BestBot
 
 on:
@@ -8,7 +12,7 @@ on:
     - cron: "5,35 13-20 * * 1-5"   # US Tech 100 checks (every 30 minutes, 10:00-15:30 New York)
     - cron: "47 19,20 * * 1-5"     # close reminder before 16:00 New York
     - cron: "30 21 * * 1-5"        # after the close: save the day's minute bars, paper results
-    - cron: "20 0 * * *"           # bitcoin target after the 00:00 UTC daily close
+    - cron: "25 0 * * *"           # bitcoin target after the 00:00 UTC daily close
   workflow_dispatch:
     inputs:
       test_alert:
@@ -71,8 +75,8 @@ jobs:
 
       - name: Keep the state
         run: |
-          git config user.name "BestBot"
-          git config user.email "bestbot@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A state data/raw/forward logs
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
           git commit -m "BestBot state $(date -u +%Y-%m-%dT%H:%MZ)"
