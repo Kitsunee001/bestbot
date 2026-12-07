@@ -1,0 +1,122 @@
+"""BESTBOT+ (2026-12-07): the bitcoin weight and alt-coin settings, the ether / XRP trend alerts and their place right
+after the bitcoin check. Alerts only: nothing here touches an account."""
+import json
+import sys
+import types
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from bestbot_core import altcoins as AC
+from bestbot_core import live
+
+
+class Out:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, title, body, kind, data=None, push=True):
+        self.sent.append({"title": title, "body": body, "kind": kind, "data": data, "push": push})
+
+
+def cfg_file(tmp_path, monkeypatch, **over):
+    cfg = {k: v for k, v in json.loads(live.BOT_CONFIG.read_text()).items()
+           if k not in ("btc_weight", "alt_coins", "us100_gap_filter")}
+    cfg.update({"profile": "balanced", "account_usd": 20, "btc_leverage": 1, **over})
+    f = tmp_path / "bot.json"
+    f.write_text(json.dumps(cfg))
+    monkeypatch.setattr(live, "BOT_CONFIG", f)
+
+
+def test_bestbot_plus_weights_and_sizes(tmp_path, monkeypatch):
+    cfg_file(tmp_path, monkeypatch, btc_weight=0.45, alt_coins={"ETH-USD": 0.075, "XRP-USD": 0.075},
+             us100_gap_filter=True)
+    s = live.settings()
+    assert s["w_btc"] == 0.45 and s["w_us"] == pytest.approx(0.40) and s["us100_gap_filter"] is True
+    assert s["btc_usd"] == pytest.approx(20 * 0.45) and s["us100_usd"] == pytest.approx(20 * 0.40 * 5)
+    assert s["alt_usd"] == {"ETH-USD": pytest.approx(1.5), "XRP-USD": pytest.approx(1.5)}
+    explicit = live.settings("balanced")                       # a profile chosen with --profile keeps its own weights
+    assert explicit["w_btc"] == 0.6 and explicit["alt_usd"] == {} and explicit["w_us"] == pytest.approx(0.4)
+
+
+def test_without_the_new_keys_nothing_changes(tmp_path, monkeypatch):
+    cfg_file(tmp_path, monkeypatch)
+    s = live.settings()
+    assert s["w_btc"] == 0.6 and s["alt_usd"] == {} and s["us100_usd"] == pytest.approx(20 * 0.4 * 5)
+
+
+@pytest.mark.parametrize("over", [{"alt_coins": {"DOGE-USD": 0.1}}, {"btc_weight": 0.9, "alt_coins": {"ETH-USD": 0.2}},
+                                  {"btc_weight": 0}, {"alt_coins": {"ETH-USD": True}}])
+def test_bad_settings_stop_with_a_message(tmp_path, monkeypatch, over):
+    cfg_file(tmp_path, monkeypatch, **over)
+    with pytest.raises(SystemExit):
+        live.settings()
+
+
+def fake_target(shares):
+    def f(coin):
+        sh = shares[coin]
+        if isinstance(sh, Exception):
+            raise sh
+        return {"date": "2099-01-01", "share": sh, "close": {"ETH-USD": 1663.0, "XRP-USD": 0.943}[coin],
+                "long": ["r"] * round(sh * 9), "short": [], "data": "test"}
+    return f
+
+
+def test_alt_pass_alerts_once_a_day_and_pushes_changes():
+    s = {"alt_usd": {"ETH-USD": 1.5, "XRP-USD": 30.0}}
+    shares = {"ETH-USD": 0.0, "XRP-USD": 5 / 9}
+    p = AC.make_pass(s, fake_target(shares))
+    st, out = {}, Out()
+    p(st, out, pd.Timestamp("2026-12-08 00:05", tz="UTC"))           # before 00:10 UTC: nothing yet
+    assert out.sent == []
+    p(st, out, pd.Timestamp("2026-12-08 00:30", tz="UTC"))           # first targets: sent and pushed
+    assert [m["push"] for m in out.sent] == [True, True]
+    assert "XRP: target 56%" in out.sent[1]["title"] and "worst day" in out.sent[1]["body"]
+    p(st, out, pd.Timestamp("2026-12-08 06:00", tz="UTC"))           # same day: not again
+    assert len(out.sent) == 2
+    shares["ETH-USD"] = 1.0
+    p(st, out, pd.Timestamp("2026-12-09 00:30", tz="UTC"))
+    eth, xrp = out.sent[2], out.sent[3]
+    assert eth["push"] and "Ether: BUY up to 100%" in eth["title"] and "skip it" in eth["body"]   # $1.50 < 0.001 ETH
+    assert not xrp["push"] and "no change" in xrp["title"]
+
+
+def test_one_coin_failing_never_stops_the_other(capsys):
+    p = AC.make_pass({"alt_usd": {"ETH-USD": 10.0, "XRP-USD": 10.0}},
+                     fake_target({"ETH-USD": RuntimeError("offline"), "XRP-USD": 1.0}))
+    st, out = {}, Out()
+    p(st, out, pd.Timestamp("2026-12-08 00:30", tz="UTC"))
+    assert len(out.sent) == 1 and out.sent[0]["data"]["coin"] == "XRP-USD"
+    assert "Ether: data not available" in capsys.readouterr().out
+    assert "alt_ETH-USD_checked" not in st                          # retried on the next pass
+
+
+def test_size_note_rounds_down_and_states_the_worst_day():
+    note = AC.size_note("XRP-USD", 30.0, 0.943)
+    assert "31 XRP" in note and "-55%" in note
+    assert "skip it" in AC.size_note("ETH-USD", 1.5, 1663.0)
+
+
+def test_the_coins_run_right_after_the_bitcoin_check():
+    calls = []
+    A = types.SimpleNamespace(btc_pass=lambda st, out, usd, now, force=False, ex=None: calls.append(("btc", usd)))
+    live._ORIG.pop("btc_pass", None)
+    AC.wrap_btc_pass(A, {"alt_usd": {"ETH-USD": 1.5}}, alt_pass=lambda st, out, now, force: calls.append(("alt",)))
+    A.btc_pass({}, Out(), 9.0, pd.Timestamp("2026-12-08 00:30", tz="UTC"))
+    assert calls == [("btc", 9.0), ("alt",)]
+    AC.wrap_btc_pass(A, {"alt_usd": {}})                            # no coins set: back to the plain bitcoin check
+    calls.clear()
+    A.btc_pass({}, Out(), 9.0, pd.Timestamp("2026-12-08 00:30", tz="UTC"))
+    assert calls == [("btc", 9.0)]
+    live._ORIG.pop("btc_pass", None)
+
+
+@pytest.mark.skipif(not (AC.FORWARD / "yahoo_ETH-USD.csv").exists(), reason="ether data not downloaded yet")
+def test_coin_target_on_saved_data():
+    t = AC.coin_target("ETH-USD", refresh=False)
+    assert 0.0 <= t["share"] <= 1.0 and len(t["long"]) + len(t["short"]) <= 9 and t["close"] > 0

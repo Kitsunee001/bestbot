@@ -146,7 +146,8 @@ def test_paper_worst_drop_starts_from_the_starting_value():
 
 def test_btc_leverage_in_bot_json_replaces_the_profiles_bitcoin_leverage(tmp_path, monkeypatch):
     from bestbot_core import live
-    cfg = {k: v for k, v in json.loads(live.BOT_CONFIG.read_text()).items() if k != "btc_leverage"}
+    cfg = {k: v for k, v in json.loads(live.BOT_CONFIG.read_text()).items()
+           if k not in ("btc_leverage", "btc_weight", "alt_coins", "us100_gap_filter")}
     f = tmp_path / "bot.json"
     monkeypatch.setattr(live, "BOT_CONFIG", f)
     f.write_text(json.dumps({**cfg, "profile": "balanced", "btc_leverage": 1, "account_usd": 20}))

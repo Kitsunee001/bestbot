@@ -71,10 +71,34 @@ def settings(profile: str | None = None, account: float | None = None) -> dict:
         if isinstance(lev, bool) or not isinstance(lev, (int, float)) or not 0 < lev <= 5:
             raise SystemExit(f"btc_leverage in config/bot.json must be a number above 0 (1 = no leverage), not {lev!r}.")
         p["lev_btc"], p["btc_leverage_set"] = (int(lev) if float(lev).is_integer() else float(lev)), True
+    # BESTBOT+ (2026-12-07): "btc_weight" replaces the profile's bitcoin weight and "alt_coins" ({"ETH-USD": 0.075,
+    # ...}) adds coins on bitcoin's trend rule at 1:1 (bestbot_core/altcoins.py, alerts only). US Tech 100 gets the
+    # rest: 1 - bitcoin - coins. Like btc_leverage, they apply to the configured profile only.
+    alts = {}
+    if profile is None:
+        w = cfg.get("btc_weight")
+        if w is not None:
+            if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 < w <= 1:
+                raise SystemExit(f"btc_weight in config/bot.json must be above 0 and at most 1, not {w!r}.")
+            p["w_btc"] = float(w)
+        from bestbot_core.altcoins import COINS
+        for coin, cw in (cfg.get("alt_coins") or {}).items():
+            if coin not in COINS:
+                raise SystemExit(f"alt_coins in config/bot.json: {coin!r} isn't supported (only {', '.join(COINS)}).")
+            if isinstance(cw, bool) or not isinstance(cw, (int, float)) or not 0 <= cw <= 1:
+                raise SystemExit(f"alt_coins in config/bot.json: the weight of {coin} must be between 0 and 1.")
+            if cw > 0:
+                alts[coin] = float(cw)
+    w_us = 1.0 - p["w_btc"] - sum(alts.values())
+    if w_us < -1e-9:
+        raise SystemExit("config/bot.json: btc_weight plus alt_coins add up to more than the whole account.")
+    w_us = max(w_us, 0.0)
     acct = float(account if account is not None else cfg.get("account_usd", 100))
     return {"profile": name, "account_usd": acct, **p, "max_spread_bp": {**SPREAD_DEFAULTS, **cfg.get("max_spread_bp", {})},
             "us100_exits": cfg.get("us100_exits", "rule"), "us100_target_r": float(cfg.get("us100_target_r", 3.0)),
-            "btc_usd": acct * p["w_btc"] * p["lev_btc"], "us100_usd": acct * (1 - p["w_btc"]) * p["lev_us"]}
+            "us100_gap_filter": bool(cfg.get("us100_gap_filter", False)), "alt_coins": alts, "w_us": w_us,
+            "alt_usd": {c: acct * cw for c, cw in alts.items()},
+            "btc_usd": acct * p["w_btc"] * p["lev_btc"], "us100_usd": acct * w_us * p["lev_us"]}
 
 
 def leverage_text(usd: float, lev: float) -> str:
@@ -344,15 +368,23 @@ def run(argv: list[str], execute: bool = False) -> None:
     try:
         stop = " with the 1-sigma stop" if s["us_stop_sigma"] else ""
         set_ = " (btc_leverage)" if s.get("btc_leverage_set") else ""
-        print(f"BestBot | profile {s['profile']}: {s['w_btc']:.0%} bitcoin at {s['lev_btc']}:1{set_}, "
-              f"{1 - s['w_btc']:.0%} US Tech 100 at {s['lev_us']}:1{stop} | account ${s['account_usd']:,.0f} | "
-              f"spread limits {s['max_spread_bp']['us100']:g} bp / {s['max_spread_bp']['bitcoin']:g} bp", flush=True)
+        alts = "".join(f", {w:.1%} {c.split('-')[0]} at 1:1" for c, w in s.get("alt_coins", {}).items())
+        gap = ", opening-gap filter" if s.get("us100_gap_filter") else ""
+        print(f"BestBot | profile {s['profile']}: {s['w_btc']:.0%} bitcoin at {s['lev_btc']}:1{set_}{alts}, "
+              f"{s.get('w_us', 1 - s['w_btc']):.0%} US Tech 100 at {s['lev_us']}:1{stop}{gap} | account "
+              f"${s['account_usd']:,.0f} | spread limits {s['max_spread_bp']['us100']:g} bp / "
+              f"{s['max_spread_bp']['bitcoin']:g} bp", flush=True)
         if s["lev_btc"] > EU_CRYPTO_CAP:
             print(f"Note: bitcoin at {s['lev_btc']}:1 is above the EU retail limit of {EU_CRYPTO_CAP}:1; your account may "
                   "not allow it.", flush=True)
         patch_alerts(A, s)
         spread_filter(A, s)
         stop_on_request(A)
+        from bestbot_core import altcoins
+        altcoins.wrap_btc_pass(A, s)                 # BESTBOT+: ether / XRP alerts after the bitcoin check (if set)
+        if s.get("alt_usd"):
+            print("Also on bitcoin's trend rule, alerts only (no orders): " + ", ".join(
+                f"{altcoins.COINS[c]['name']} ${u:,.2f}" for c, u in s["alt_usd"].items()) + ".", flush=True)
         A.connect = _orig(A, "connect")
         if execute:
             phone_alerts(A)

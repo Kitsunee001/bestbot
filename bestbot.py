@@ -15,6 +15,7 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   performance  your trades by market: win rate, profit factor, average R:R, drawdown, net P/L, execution quality
              (reads Capital.com's history; --offline skips it)
   leverage   paper comparison of bitcoin at 1:1 vs 2:1 since 2026-12-07, with Capital.com's overnight fee
+  all        every strategy that worked: the combined backtest, today's targets and paper results
              (paper only; your live settings don't change)
   mix        paper test since 2026-12-07: 60% volatility-managed index basket + 40% bitcoin trend, both at 1:1
              (iteration 29's best mix; paper only; --offline skips the data update)
@@ -48,6 +49,7 @@ MENU = [
     ("10", "Performance by market: win rate, profit factor, R:R, drawdown, P/L, slippage", "performance", []),
     ("11", "Bitcoin 1:1 vs 2:1 on paper, with Capital.com's overnight fee (live unchanged)", "leverage", []),
     ("12", "Paper: 60% index basket + 40% bitcoin trend, both at 1:1 (iteration 29)", "mix", []),
+    ("13", "Every strategy that worked: backtest, targets now, paper (iterations 1-31)", "all", []),
 ]
 LIVE_PHRASE = "I UNDERSTAND THE RISK"
 
@@ -56,7 +58,7 @@ def _for_the_packager():
     """Never called: names the modules so the packager bundles them and the libraries they use."""
     import bestbot_core.backtest, bestbot_core.engines, bestbot_core.live, bestbot_core.paper  # noqa: F401
     import bestbot_core.portfolio, bestbot_core.brackets, bestbot_core.replay, bestbot_core.performance  # noqa: F401
-    import bestbot_core.btc_leverage, bestbot_core.mix_paper  # noqa: F401
+    import bestbot_core.btc_leverage, bestbot_core.mix_paper, bestbot_core.allstrats  # noqa: F401
     import bot.alerts, bot.capital_com, bot.variant_paper  # noqa: F401
 
 
@@ -84,8 +86,13 @@ def cmd_settings(args):
         print(f"    (bitcoin leverage from btc_leverage in config/bot.json; the {s['profile']} profile itself uses "
               f"{s['profile_lev_btc']}:1. For no overnight fee, Capital.com's leverage for cryptocurrencies must be 1:1 "
               "too: you set that in Capital.com.)")
-    print(f"  US Tech 100: {1 - s['w_btc']:.0%} at {s['lev_us']}:1, {stop} -> positions of ${s['us100_usd']:,.2f}"
-          f" (margin ${s['us100_usd'] / s['lev_us']:,.2f})")
+    from bestbot_core.altcoins import COINS
+    for coin, usd in s.get("alt_usd", {}).items():
+        print(f"  {COINS[coin]['name']}: {s['alt_coins'][coin]:.1%} of the account at 1:1 on bitcoin's trend rule -> "
+              f"positions up to ${usd:,.2f} (alerts only: you place these trades yourself)")
+    gap = ", opening-gap filter on" if s.get("us100_gap_filter") else ""
+    print(f"  US Tech 100: {s.get('w_us', 1 - s['w_btc']):.0%} at {s['lev_us']}:1, {stop}{gap} -> positions of "
+          f"${s['us100_usd']:,.2f} (margin ${s['us100_usd'] / s['lev_us']:,.2f})")
     print("  Capital.com orders are also capped by max_order_usd / max_total_usd in config/capital.json.")
     from bot import capital_com as CC
     c = CC.load_config()
@@ -202,6 +209,8 @@ def run(cmd: str, args: list[str]) -> int:
             importlib.import_module("bestbot_core.performance").main(args if "--offline" in args else live_flag(args))
         elif cmd == "leverage":
             importlib.import_module("bestbot_core.btc_leverage").main(args)
+        elif cmd == "all":
+            importlib.import_module("bestbot_core.allstrats").main(args)
         elif cmd == "mix":
             importlib.import_module("bestbot_core.mix_paper").main(args)
         elif cmd == "backtest":
@@ -266,7 +275,7 @@ def menu() -> int:
 
 
 COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
-            "replay", "performance", "leverage", "mix"}
+            "replay", "performance", "leverage", "mix", "all"}
 
 
 def main(argv=None) -> int:

@@ -25,6 +25,8 @@ from bot import alerts as A
 from bot import p0 as P
 
 TARGET_R = 3.0
+GAP_MIN = 0.0012119149287290742    # opening-gap filter (option): the trade's signed gap must exceed the median of the
+                                   # 1,752 training trades (2010-11..2018), iteration 26a's rule, frozen 2026-12-07
 US_COST, US_SLIP = 1e-4, 1e-4               # the backtest's costs (bestbot_core/engines.py): a side, and stop slippage
 
 
@@ -32,9 +34,10 @@ class US100Bracket(A.US100):
     """Streaming noise-boundary entries with a stop at stop_k x sigma and a target at target_r x the stop distance."""
 
     def __init__(self, feed, symbol: str = A.SYMBOL, pos: int = 0, stop_k: float = 1.0, target_r: float = TARGET_R,
-                 entry_bar=None, entry_sigma=None, last_bar=None):
+                 entry_bar=None, entry_sigma=None, last_bar=None, gap_min: float | None = None):
         super().__init__(feed, symbol, pos, stop_k, entry_bar, entry_sigma, last_bar)
         self.target_r = target_r
+        self.gap_min = gap_min                  # None: no filter (the default); else the opening-gap filter
 
     def levels(self, O):
         entry = O[self.entry_bar]
@@ -80,6 +83,8 @@ class US100Bracket(A.US100):
             self.pos, self.entry_bar, self.entry_sigma = 0, None, None
         if self.pos == 0:
             want = 1 if C[k] > ub else (-1 if C[k] < lb else 0)
+            if want and self.gap_min is not None and want * (O[0] / pc - 1) <= self.gap_min:
+                want = 0                         # the opening gap doesn't point the trade's way: skip (option)
             if want:
                 self.pos, self.entry_bar, self.entry_sigma = want, k + 1, float(sigma)
         self.last_bar = k + 1
@@ -174,7 +179,8 @@ def make_pass(s: dict, target_r: float = TARGET_R):
                      f"either; close anything still open by 16:00 NY.{' ' + rr if rr else ''}", "us_info", push=False)
             st["us_info_sent"] = True
         eng = US100Bracket(feed, pos=st["us_pos"], stop_k=stop_k, target_r=target_r, entry_bar=st.get("us_entry_bar"),
-                           entry_sigma=st.get("us_entry_sigma"), last_bar=st.get("us_last_bar"))
+                           entry_sigma=st.get("us_entry_sigma"), last_bar=st.get("us_last_bar"),
+                           gap_min=GAP_MIN if s.get("us100_gap_filter") else None)
         caught_up, limit = False, daily_limit()
         for k in P.CHECKS:
             t = P.check_time(k)

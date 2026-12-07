@@ -1,0 +1,140 @@
+"""Ether and XRP trend alerts for BESTBOT+ (2026-12-07, the user's decision).
+
+THE RULE: bitcoin's version B, unchanged. The share of the 9 trend and breakout rules that are long after each daily
+close is the share of the coin's money to hold, at 1:1 (no leverage, so no overnight fee on Capital.com). Iteration 29
+tested it on ether and XRP: Sharpe 1.00 and 0.70 over their histories; iteration 31's BESTBOT+ backtest holds them at
+7.5% of the account each.
+
+ALERTS: once a UTC day, right after the bitcoin check (after 00:10 UTC), each coin's target is checked. A change, or
+the first target, goes to your phone; "no change" stays on the console. Each alert gives the size in Capital.com's
+minimum steps (ETH 0.001, XRP 1) and the loss a repeat of the coin's worst day would cause (ether -43% on 12 March
+2020, XRP -55% intraday on 23 December 2020).
+NO ORDERS: these coins are alerts only. BestBot's order safeguards treat bitcoin as the one market allowed without a
+stop-loss (its worst-day cap), and that isn't extended to other coins here. You place these trades yourself.
+DATA: Yahoo daily bars (ETH-USD and XRP-USD from 2017), cached in data/raw/forward/.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+FORWARD = ROOT / "data" / "raw" / "forward"
+COINS = {"ETH-USD": {"name": "Ether", "lot": 0.001, "worst_day": 0.43, "spread_bp": 10.5},
+         "XRP-USD": {"name": "XRP", "lot": 1.0, "worst_day": 0.55, "spread_bp": 41.4}}
+FOOT = "Unvalidated strategy; you place the trade yourself (BestBot sends no orders for this coin)."
+
+
+def coin_prices(coin: str, refresh: bool = True) -> tuple[pd.DataFrame, str]:
+    from qtr.data import download_yahoo
+    path = FORWARD / f"yahoo_{coin}.csv"
+    try:
+        df, note = download_yahoo(coin, start="2017-01-01", refresh=refresh, cache_dir=FORWARD), (
+            "updated" if refresh else "cached")
+    except Exception as e:                                  # offline: the last download
+        if not path.exists():
+            raise
+        df, note = pd.read_csv(path, index_col=0, parse_dates=True), f"cached (update failed: {type(e).__name__})"
+    today = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+    df = df[(df.index < today) & (df["close"] > 0)].copy()             # complete days only
+    for c in ("open", "high", "low"):
+        df[c] = df[c].where(df[c] > 0, df["close"])
+    if "volume" not in df:
+        df["volume"] = 0.0
+    return df, note
+
+
+def coin_target(coin: str, refresh: bool = True) -> dict:
+    """Version B's share for one coin from its latest complete daily bar."""
+    from bot import crypto_trend_paper as CT
+    df, note = coin_prices(coin, refresh)
+    x = CT.instrument(df[["open", "high", "low", "close", "volume"]].fillna(0.0), coin)
+    names, longs, shorts, votes = {}, [], [], []
+    for num, name, fam, fn, sp in CT.trend_rules():
+        p = np.nan_to_num(np.asarray(fn(x), float))
+        votes.append(p[-1] > 0)
+        names[num] = name
+        (longs if p[-1] > 0 else shorts if p[-1] < 0 else []).append(name)
+    return {"date": str(df.index[-1].date()), "share": float(np.mean(votes)), "close": float(df["close"].iloc[-1]),
+            "long": longs, "short": shorts, "data": note}
+
+
+def size_note(coin: str, usd_target: float, price: float) -> str:
+    c = COINS[coin]
+    if usd_target <= 0:
+        return ""
+    step = c["lot"] * price
+    n = math.floor(usd_target / step + 1e-9)
+    if n == 0:
+        return (f"That's below Capital.com's smallest {c['name']} trade ({c['lot']:g}, about ${step:,.2f}): skip it at "
+                "this account size.")
+    held = n * step
+    worst = held * c["worst_day"]
+    return (f"In Capital.com's minimum steps: {n * c['lot']:g} {coin.split('-')[0]} (about ${held:,.2f}). No stop-loss in "
+            f"this strategy: a repeat of {c['name']}'s worst day (-{c['worst_day']:.0%}) would cost about ${worst:,.2f}.")
+
+
+def coin_message(coin: str, prev: float | None, t: dict, usd: float) -> tuple[str, str]:
+    name = COINS[coin]["name"]
+    now = f"{t['share']:.0%} of your {name} money (${t['share'] * usd:,.2f} of ${usd:,.2f})"
+    if prev is None:
+        title = f"{name}: target {t['share']:.0%} of your {name} money"
+    elif abs(prev - t["share"]) < 1e-9:
+        title = f"{name}: no change, hold {t['share']:.0%}"
+    elif t["share"] > prev:
+        title = f"{name}: BUY up to {t['share']:.0%} (was {prev:.0%})"
+    else:
+        title = f"{name}: SELL down to {t['share']:.0%} (was {prev:.0%})"
+    note = size_note(coin, t["share"] * usd, t["close"]) if t["share"] > 0 else ""
+    body = (f"Target: {now}. {len(t['long'])} of 9 trend rules are long after the {t['date']} close "
+            f"({name} ${t['close']:,.4g}). At 1:1, no leverage. {note} {FOOT}").replace("  ", " ")
+    return title, body
+
+
+def make_pass(s: dict, target_fn=coin_target):
+    """alt_pass(st, out, now_utc, force) for the coins in s["alt_usd"] ({coin: dollars at 1:1})."""
+
+    def alt_pass(st: dict, out, now_utc: pd.Timestamp, force: bool = False) -> None:
+        today = str(now_utc.date())
+        if not force and (now_utc.hour, now_utc.minute) < (0, 10):
+            return
+        want_day = str((now_utc.normalize() - pd.Timedelta(days=1)).date())
+        for coin, usd in s.get("alt_usd", {}).items():
+            key = f"alt_{coin}"
+            if not force and st.get(f"{key}_checked") == today:
+                continue
+            try:
+                t = target_fn(coin)
+            except Exception as e:                          # one coin's data failing never stops the others
+                print(f"  {COINS[coin]['name']}: data not available ({type(e).__name__}: {e}); retrying later",
+                      flush=True)
+                continue
+            if t["date"] < want_day and not force:
+                continue                                    # the source hasn't published yesterday's bar yet
+            prev = st.get(f"{key}_share")
+            title, body = coin_message(coin, prev, t, usd)
+            changed = prev is not None and abs(prev - t["share"]) > 1e-9
+            out.send(title, body, "alt", {"coin": coin, "share": t["share"], "prev": prev, "bar": t["date"]},
+                     push=changed or prev is None)
+            st[f"{key}_share"], st[f"{key}_checked"] = t["share"], today
+
+    return alt_pass
+
+
+def wrap_btc_pass(A, s: dict, alt_pass=None) -> None:
+    """Run the ether/XRP check right after BestBot's daily bitcoin check (bot.alerts stays unchanged)."""
+    from bestbot_core.live import _orig
+    btc_pass = _orig(A, "btc_pass")
+    if not s.get("alt_usd"):
+        A.btc_pass = btc_pass
+        return
+    alt_pass = alt_pass or make_pass(s)
+
+    def btc_and_alts(st, out, usd, now_utc, force=False, ex=None):
+        btc_pass(st, out, usd, now_utc, force=force, ex=ex)
+        alt_pass(st, out, now_utc, force)
+
+    A.btc_pass = btc_and_alts
