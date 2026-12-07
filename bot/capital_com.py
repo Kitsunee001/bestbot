@@ -383,7 +383,7 @@ class Executor:
                 break
             row = {"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                    "dealReference": c.get("dealReference"), "dealStatus": c.get("dealStatus"), "dealId": c.get("dealId"),
-                   "level": c.get("level"), "reason": reason,
+                   "level": c.get("level"), "mid": mid, "reason": reason,
                    **({"stopDistance": stop_pts, "stopLevel": c.get("stopLevel")} if kind == "OPEN" and stop_pts else {}),
                    **({"profitDistance": tp_pts, "profitLevel": c.get("profitLevel")} if kind == "OPEN" and tp_pts else {})}
             self._log(row)
