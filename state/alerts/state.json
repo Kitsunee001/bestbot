@@ -1,13 +1,15 @@
 {
  "btc_share": 0.0,
  "btc_checked": "2026-12-07",
- "us_day": "2026-12-06",
+ "us_day": "2026-12-07",
  "us_done": [],
  "us_pos": 0,
  "us_close_sent": false,
- "us_info_sent": false,
+ "us_info_sent": true,
  "us_entry_bar": null,
  "us_entry_sigma": null,
  "us_last_bar": null,
- "archive_day": "2026-12-06"
+ "archive_day": "2026-12-06",
+ "us_model_pnl": 0.0,
+ "us_halted": false
 }
