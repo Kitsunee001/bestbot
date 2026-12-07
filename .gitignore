@@ -8,3 +8,6 @@ state/STOP
 logs/background.log
 .venv/
 bestbot.env
+# your account's data never goes to GitHub: order log, transaction history cache, daily start equity
+state/capital/
+logs/capital/

@@ -17,6 +17,13 @@ from your leverage profile and the cost protections the research supports.
   - Scheduled runs (BESTBOT_SCHEDULED=1, the GitHub Actions workflow): each run is one pass (--once), started up to
     tens of minutes late, so an alert counts as on time for 45 minutes after its check instead of 5. The workflow
     itself keeps runs one at a time, so no lock is taken.
+  - Live-trading safeguards (2026-12-07). bot/capital_com.py has the execution records, the worst-case loss limits
+    and the daily loss stop.
+      - Alerts give each trade's worst case for the size they state: at the stop-loss for US Tech 100; for bitcoin,
+        which has no stop, a repeat of its worst day. They say "skip" above your limit.
+      - In bracket mode, once the alerted US Tech 100 trades of the day have lost daily_loss_stop (model prices), no
+        more are alerted that day.
+      - With --execute, the daily loss stop and stop-loss warnings also go to your phone if QTR_WEBHOOK_URL is set.
 """
 from __future__ import annotations
 
@@ -92,6 +99,50 @@ def us_stop_points_note(frac: float, qqq_price: float) -> str:
             f"({frac:.2%}).")
 
 
+def us_lots(usd: float, qqq_price: float) -> tuple[int, float]:
+    """(whole 0.001 US Tech 100 steps that fit in usd, the index level)."""
+    level = qqq_price * NDX_PER_QQQ
+    return math.floor(usd / (LOT_US * level) + 1e-9), level
+
+
+def us_risk_note(frac: float, usd: float, qqq_price: float, max_spread_bp: float, cfg: dict | None = None
+                 ) -> tuple[str, bool]:
+    """The alerted trade's worst case at its stop-loss for the size the alert gives, with the widest spread the filter
+    allows and the slippage allowance of config/capital.json. (sentence, above max_trade_risk_usd)."""
+    from bot import capital_com as CC
+    cfg = cfg if cfg is not None else CC.load_config()
+    n, level = us_lots(usd, qqq_price)
+    if n == 0:
+        return "", False
+    risk = CC.stop_risk_usd(n * LOT_US, 1.0, frac * level, max_spread_bp / 1e4 * level, level, cfg)
+    limit = float(cfg.get("max_trade_risk_usd") or 0.0)
+    if limit > 0 and risk > limit + 1e-9:
+        return (f"Its worst case at the stop-loss, about ${risk:,.2f}, is above your limit of ${limit:,.2f} "
+                "(max_trade_risk_usd in config/capital.json): skip this trade."), True
+    lim = f"your limit ${limit:,.2f}" if limit > 0 else "no limit set"
+    return f"Worst case at the stop-loss: about ${risk:,.2f} with the spread and a slippage allowance ({lim}).", False
+
+
+def btc_risk_note(usd_target: float, price: float, max_spread_bp: float, cfg: dict | None = None) -> str:
+    """Bitcoin has no stop-loss in this strategy: the alerted position's loss if bitcoin repeated its worst day."""
+    from bot import capital_com as CC
+    cfg = cfg if cfg is not None else CC.load_config()
+    n = math.floor(usd_target / (LOT_BTC * price) + 1e-9)
+    if n == 0:
+        return ""
+    spread = max_spread_bp / 1e4 * price
+    loss = CC.stress_loss_usd(n * LOT_BTC, 1.0, price, spread, cfg)
+    cap = float(cfg.get("max_btc_stress_loss_usd") or 0.0)
+    text = (f"No stop-loss in this strategy: a repeat of bitcoin's worst day "
+            f"(-{float(cfg.get('btc_stress_drop_pct', 39.0)):g}%, 12 March 2020) would cost this position about "
+            f"${loss:,.2f}")
+    if cap > 0 and loss > cap + 1e-9:
+        fit = math.floor(cap / CC.stress_loss_usd(LOT_BTC, 1.0, price, spread, cfg) + 1e-9)
+        return text + (f", above your limit of ${cap:,.2f} (max_btc_stress_loss_usd in config/capital.json): hold at "
+                       f"most {fit * LOT_BTC:.4f} BTC.")
+    return text + (f" (your limit ${cap:,.2f})." if cap > 0 else ".")
+
+
 def patch_alerts(A, s: dict) -> None:
     """Profile stop, leverage-aware texts with minimum-step sizes; the signal code itself is untouched."""
     btc_message, us100_message = _orig(A, "btc_message"), _orig(A, "us100_message")
@@ -100,6 +151,9 @@ def patch_alerts(A, s: dict) -> None:
         title, body = btc_message(prev, b, usd)
         body = body.replace("At 1:1, no leverage.", leverage_text(usd * b["share"], s["lev_btc"]))
         note = btc_lot_note(usd * b["share"], b["close"])
+        if b["share"] > 0 and (prev is None or b["share"] > prev + 1e-9) and "skip it" not in note:
+            risk = btc_risk_note(usd * b["share"], b["close"], s["max_spread_bp"]["bitcoin"])
+            note = f"{note} {risk}".strip()
         return title, body.replace(A.FOOT, f"{note} {A.FOOT}" if note else A.FOOT)
 
     def us_msg(old, new, info, usd, stop_k=0.0):
@@ -112,7 +166,8 @@ def patch_alerts(A, s: dict) -> None:
             note = us_lot_note(usd, info["price"], s["max_spread_bp"]["us100"])
             if stop_k and "skip this trade" not in note:
                 note += f" {us_stop_points_note(stop_k * info['sigma'], info['price'])}"
-            body = body.replace(A.FOOT, f"{note} {A.FOOT}")
+                note += f" {us_risk_note(stop_k * info['sigma'], usd, info['price'], s['max_spread_bp']['us100'])[0]}"
+            body = body.replace(A.FOOT, f"{note.strip()} {A.FOOT}")
         return title, body
 
     A.btc_message, A.us100_message = btc_msg, us_msg
@@ -148,6 +203,29 @@ def spread_filter(A, s: dict) -> None:
         trade(ex, key, name, target, usd, reason, stop_frac)
 
     A.trade = filtered
+
+
+def phone_alerts(A) -> None:
+    """With --execute: the executor's important warnings (daily loss stop, a stop-loss missing or above the limit) go
+    to the Windows notification and to your phone (QTR_WEBHOOK_URL), not only to the console."""
+    connect = _orig(A, "connect")
+
+    def connect_with_phone(a):
+        ex = connect(a)
+        if ex is not None and not getattr(a, "quiet", False):
+            from bot.notifier import Notifier
+            note = Notifier({"min_level": "INFO"})
+
+            def alert(title: str, body: str) -> None:
+                A.desktop(title, body)
+                try:
+                    note.send("WARNING", title, body)
+                except Exception:
+                    pass
+            ex.alert = alert
+        return ex
+
+    A.connect = connect_with_phone
 
 
 def stop_on_request(A) -> None:
@@ -264,6 +342,9 @@ def run(argv: list[str], execute: bool = False) -> None:
         patch_alerts(A, s)
         spread_filter(A, s)
         stop_on_request(A)
+        A.connect = _orig(A, "connect")
+        if execute:
+            phone_alerts(A)
         A.us100_pass = _orig(A, "us100_pass")
         if s["us100_exits"] == "bracket":               # iteration 25: stop-loss + take-profit, no other exits
             from bestbot_core import brackets

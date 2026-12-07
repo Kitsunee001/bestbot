@@ -12,6 +12,8 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   status     is the background copy running? Its latest log lines
   stop       stop the background copy cleanly
   replay     test: run a past day's saved data through the live alert code (--day YYYY-MM-DD, --send for Discord)
+  performance  your trades by market: win rate, profit factor, average R:R, drawdown, net P/L, execution quality
+             (reads Capital.com's history; --offline skips it)
   check      self-test: the libraries load inside this build
   backtest   re-run the backtest (from the source folder, which has the minute data)
 
@@ -39,6 +41,7 @@ MENU = [
     ("7", "Host on this PC: run the signals in the background (alerts only)", "background", []),
     ("8", "Background copy: status and latest log", "status", []),
     ("9", "Background copy: stop", "stop", []),
+    ("10", "Performance by market: win rate, profit factor, R:R, drawdown, P/L, slippage", "performance", []),
 ]
 LIVE_PHRASE = "I UNDERSTAND THE RISK"
 
@@ -46,7 +49,7 @@ LIVE_PHRASE = "I UNDERSTAND THE RISK"
 def _for_the_packager():
     """Never called: names the modules so the packager bundles them and the libraries they use."""
     import bestbot_core.backtest, bestbot_core.engines, bestbot_core.live, bestbot_core.paper  # noqa: F401
-    import bestbot_core.portfolio, bestbot_core.brackets, bestbot_core.replay  # noqa: F401
+    import bestbot_core.portfolio, bestbot_core.brackets, bestbot_core.replay, bestbot_core.performance  # noqa: F401
     import bot.alerts, bot.capital_com, bot.variant_paper  # noqa: F401
 
 
@@ -73,6 +76,13 @@ def cmd_settings(args):
     print(f"  US Tech 100: {1 - s['w_btc']:.0%} at {s['lev_us']}:1, {stop} -> positions of ${s['us100_usd']:,.2f}"
           f" (margin ${s['us100_usd'] / s['lev_us']:,.2f})")
     print("  Capital.com orders are also capped by max_order_usd / max_total_usd in config/capital.json.")
+    from bot import capital_com as CC
+    c = CC.load_config()
+    print(f"  Safeguards (config/capital.json): worst case per trade at the stop-loss ${float(c['max_trade_risk_usd']):,.2f}"
+          f" (max_trade_risk_usd; spread, {float(c['stop_slippage_bp']):g} bp slippage allowance and"
+          f" {float(c['fx_fee_pct']):g}% conversion fee included); bitcoin, which has no stop-loss, may lose at most"
+          f" ${float(c['max_btc_stress_loss_usd']):,.2f} if it repeated its worst day (-{float(c['btc_stress_drop_pct']):g}%)"
+          f"; daily loss stop {float(c['daily_loss_stop']):,.2f} in your account's currency (daily_loss_stop).")
 
 
 def cmd_report(args):
@@ -177,6 +187,8 @@ def run(cmd: str, args: list[str]) -> int:
             ap.add_argument("--send", action="store_true", help="also send the alerts to Discord, marked as a test")
             a = ap.parse_args(args)
             replay.replay(a.day, a.send)
+        elif cmd == "performance":
+            importlib.import_module("bestbot_core.performance").main(args if "--offline" in args else live_flag(args))
         elif cmd == "backtest":
             importlib.import_module("bestbot_core.backtest").main()
         return 0
@@ -239,7 +251,7 @@ def menu() -> int:
 
 
 COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
-            "replay"}
+            "replay", "performance"}
 
 
 def main(argv=None) -> int:

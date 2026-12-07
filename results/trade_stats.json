@@ -1,0 +1,103 @@
+{
+ "made_utc": "2026-12-07T08:11:35+00:00",
+ "window": [
+  "2015-06-01",
+  "2026-11-30"
+ ],
+ "out_of_sample_from": "2023-01-01",
+ "profile": "balanced",
+ "US100": {
+  "rule": "bracket: 1-sigma stop-loss, take-profit 3R, else closed at 16:00; 1x",
+  "all": {
+   "trades": 2225,
+   "wins": 933,
+   "losses": 1292,
+   "win_rate": 0.4193258426966292,
+   "profit_factor": 1.1777348365501694,
+   "avg_win": 0.592566760421108,
+   "avg_loss": -0.3633363885593223,
+   "payoff": 1.6309039751584335,
+   "expectancy": 0.03749850492325818,
+   "net": 83.43417345424945,
+   "max_drawdown": -11.520682580886728,
+   "best": 4.016772074193063,
+   "worst": -1.410825449074229,
+   "avg_r": 0.0667323973939189
+  },
+  "out_of_sample": {
+   "trades": 652,
+   "wins": 282,
+   "losses": 370,
+   "win_rate": 0.4325153374233129,
+   "profit_factor": 1.1279288668007246,
+   "avg_win": 0.5628320631543993,
+   "avg_loss": -0.3803159177977978,
+   "payoff": 1.4799066692066243,
+   "expectancy": 0.027610049423857964,
+   "net": 18.001752224355393,
+   "max_drawdown": -11.52068258088663,
+   "best": 4.016772074193063,
+   "worst": -1.410825449074229,
+   "avg_r": 0.06732084508328595
+  },
+  "exits": {
+   "target": 0.11820224719101123,
+   "stop": 0.4597752808988764,
+   "close": 0.4220224719101124
+  },
+  "exits_out_of_sample": {
+   "target": 0.11042944785276074,
+   "stop": 0.4386503067484663,
+   "close": 0.450920245398773
+  },
+  "avg_stop_pct": 0.43410489746658215,
+  "sleeve": {
+   "leverage": 5,
+   "cagr": 0.325989800139574,
+   "max_drawdown": -0.46164541243439483,
+   "cagr_out_of_sample": 0.1769238929271193,
+   "max_drawdown_out_of_sample": -0.4265104486071617
+  }
+ },
+ "BTCUSD": {
+  "rule": "trend version B: from the first day with a position until it is back to 0; 1x",
+  "all": {
+   "trades": 49,
+   "wins": 20,
+   "losses": 29,
+   "win_rate": 0.40816326530612246,
+   "profit_factor": 8.482975893495967,
+   "avg_win": 33.73754061307247,
+   "avg_loss": -2.742819227644538,
+   "payoff": 12.300315045569151,
+   "expectancy": 12.147123564484854,
+   "net": 595.2090546597578,
+   "max_drawdown": -26.65479176544534,
+   "best": 143.51530282797893,
+   "worst": -11.808469616356543
+  },
+  "out_of_sample": {
+   "trades": 17,
+   "wins": 6,
+   "losses": 11,
+   "win_rate": 0.35294117647058826,
+   "profit_factor": 3.3532746430759985,
+   "avg_win": 16.92257601879795,
+   "avg_loss": -2.7526811826502184,
+   "payoff": 6.147670178972663,
+   "expectancy": 4.191527241390312,
+   "net": 71.25596310363531,
+   "max_drawdown": -13.048383792519203,
+   "best": 57.10268200854458,
+   "worst": -6.863487696048365
+  },
+  "avg_days": 61.775510204081634,
+  "sleeve": {
+   "leverage": 2,
+   "cagr": 0.8503661098495523,
+   "max_drawdown": -0.6364655380641142,
+   "cagr_out_of_sample": 0.2928121874809031,
+   "max_drawdown_out_of_sample": -0.41220533549688165
+  }
+ }
+}

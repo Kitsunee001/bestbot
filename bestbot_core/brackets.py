@@ -7,6 +7,14 @@ Capital.com app, and the broker closes the trade. After a stop or a target, a la
 
 These are the steps of research/stops/02_brackets.py us_bracket; tests/test_brackets.py checks them to 1e-12 over
 2023-06..2024-12.
+
+SAFEGUARDS (2026-12-07):
+  - Each entry alert gives the trade's worst case at the stop-loss for the size it states, and says "skip" when that
+    is above max_trade_risk_usd (config/capital.json).
+  - Daily loss stop for the alerts. The alerted trades' results are added up in dollars at the alerted size, with
+    model prices and the backtest's costs. Once the day's total reaches -daily_loss_stop, no more US Tech 100 trades
+    are alerted (or ordered) that day. It is announced once. A new entry is only possible when flat, so nothing
+    alerted is left open by it.
 """
 from __future__ import annotations
 
@@ -17,6 +25,7 @@ from bot import alerts as A
 from bot import p0 as P
 
 TARGET_R = 3.0
+US_COST, US_SLIP = 1e-4, 1e-4               # the backtest's costs (bestbot_core/engines.py): a side, and stop slippage
 
 
 class US100Bracket(A.US100):
@@ -78,8 +87,9 @@ class US100Bracket(A.US100):
                                "average": tw, "sigma": float(sigma), "exit": exit_, "stopped": None}
 
 
-def entry_message(new: int, info: dict, usd: float, stop_k: float, target_r: float, s: dict) -> tuple[str, str]:
-    from bestbot_core.live import NDX_PER_QQQ, us_lot_note
+def entry_message(new: int, info: dict, usd: float, stop_k: float, target_r: float, s: dict,
+                  cfg: dict | None = None) -> tuple[str, str]:
+    from bestbot_core.live import NDX_PER_QQQ, us_lot_note, us_risk_note
     frac = stop_k * info["sigma"]
     level = info["price"] * NDX_PER_QQQ
     lev = s["lev_us"]
@@ -91,10 +101,35 @@ def entry_message(new: int, info: dict, usd: float, stop_k: float, target_r: flo
             f"({info['lower']:.2f}-{info['upper']:.2f}). {size} {lot}")
     if "skip this trade" in lot:
         return title, f"{head} {A.FOOT}"
+    risk, over = us_risk_note(frac, usd, info["price"], s["max_spread_bp"]["us100"], cfg)
+    if over:
+        return title, f"{head} {risk} {A.FOOT}"
     return title, (f"{head} Set a stop-loss {frac * level:.0f} points and a take-profit {target_r * frac * level:.0f} "
                    f"points from your entry (risk {frac:.2%}, reward {target_r * frac:.2%}: 1:{target_r:g}). The trade "
                    f"then closes itself at either. If neither is hit, close it before 16:00 New York (22:00 Paris). "
-                   f"{A.FOOT}")
+                   f"{risk} {A.FOOT}")
+
+
+def model_pnl(feed, day, entry_bar, side: int, fill: float, kind: str, usd: float) -> float:
+    """Dollar result of one alerted trade at the size the alert gave (whole 0.001 steps), with model prices and the
+    backtest's costs; 0 when the size was below one step (the alert said to skip it)."""
+    from bestbot_core.live import LOT_US, us_lots
+    if entry_bar is None or side == 0:
+        return 0.0
+    entry = float(feed.today(A.SYMBOL, day)[0][entry_bar])
+    n, level = us_lots(usd, entry)
+    if n == 0:
+        return 0.0
+    px = fill * (1 - side * US_SLIP) if kind == "stop" else fill
+    return (side * (px / entry - 1) - 2 * US_COST) * n * LOT_US * level
+
+
+def daily_limit() -> float:
+    from bot import capital_com as CC
+    try:
+        return max(float(CC.load_config().get("daily_loss_stop") or 0.0), 0.0)
+    except (ValueError, OSError):
+        return 0.0
 
 
 def bracket_order(ex, s: dict, new: int, usd: float, info: dict, stop_k: float, target_r: float) -> None:
@@ -127,17 +162,20 @@ def make_pass(s: dict, target_r: float = TARGET_R):
         day = now_ny.tz_localize(None).normalize()
         if st.get("us_day") != str(day.date()):
             st.update({"us_day": str(day.date()), "us_done": [], "us_pos": 0, "us_close_sent": False,
-                       "us_info_sent": False, "us_entry_bar": None, "us_entry_sigma": None, "us_last_bar": None})
+                       "us_info_sent": False, "us_entry_bar": None, "us_entry_sigma": None, "us_last_bar": None,
+                       "us_model_pnl": 0.0, "us_halted": False})
         if not P.YahooMinuteFeed.trading_day(day):
             return
         if not st["us_info_sent"]:
+            from bestbot_core.performance import rr_note
+            rr = rr_note() if target_r == 3.0 else ""
             out.send("US Tech 100: trading day", "Checks every 30 minutes from 10:00 to 15:30 New York (16:00-21:30 "
                      f"Paris). Each trade comes with a stop-loss and a 1:{target_r:g} take-profit and closes itself at "
-                     "either; close anything still open by 16:00 NY.", "us_info", push=False)
+                     f"either; close anything still open by 16:00 NY.{' ' + rr if rr else ''}", "us_info", push=False)
             st["us_info_sent"] = True
         eng = US100Bracket(feed, pos=st["us_pos"], stop_k=stop_k, target_r=target_r, entry_bar=st.get("us_entry_bar"),
                            entry_sigma=st.get("us_entry_sigma"), last_bar=st.get("us_last_bar"))
-        caught_up = False
+        caught_up, limit = False, daily_limit()
         for k in P.CHECKS:
             t = P.check_time(k)
             if t in st["us_done"]:
@@ -146,6 +184,7 @@ def make_pass(s: dict, target_r: float = TARGET_R):
             now = now_ny.tz_localize(None)
             if now < due or not feed.ready(A.SYMBOL, day, k):
                 break
+            entry_bar = eng.entry_bar
             res = eng.check(day, k)
             st["us_done"].append(t)
             st.update({"us_pos": eng.pos, "us_entry_bar": eng.entry_bar, "us_entry_sigma": eng.entry_sigma,
@@ -157,11 +196,25 @@ def make_pass(s: dict, target_r: float = TARGET_R):
             if info["exit"]:
                 bar, fill, kind, level = info["exit"]
                 what = "take-profit" if kind == "target" else "stop-loss"
-                out.send(f"US Tech 100: {what} hit ({A.WORD[old].lower()} closed)",
-                         f"QQQ reached the {what} level ({level:.2f}) around {A.minute_time(bar)} New York, so "
-                         f"Capital.com should have closed the trade; nothing to do. {A.FOOT}", "us100_exit",
-                         {"old": old, "kind": kind, "level": level}, push=not late)
+                if not st.get("us_halted"):
+                    st["us_model_pnl"] = float(st.get("us_model_pnl") or 0.0) + model_pnl(feed, day, entry_bar, old,
+                                                                                         fill, kind, usd)
+                    out.send(f"US Tech 100: {what} hit ({A.WORD[old].lower()} closed)",
+                             f"QQQ reached the {what} level ({level:.2f}) around {A.minute_time(bar)} New York, so "
+                             f"Capital.com should have closed the trade; nothing to do. {A.FOOT}", "us100_exit",
+                             {"old": old, "kind": kind, "level": level}, push=not late)
                 old = 0
+            if new != 0 and old == 0 and st.get("us_halted"):
+                continue                                    # daily loss stop: nothing more today
+            if new != 0 and old == 0 and limit > 0 and -float(st.get("us_model_pnl") or 0.0) >= limit - 1e-9:
+                st["us_halted"] = True
+                out.send("US Tech 100: daily loss limit reached, no more trades today",
+                         f"The trades alerted today lost about ${-st['us_model_pnl']:,.2f} at the alerted size (model "
+                         f"prices, before your real fills), reaching your daily loss limit of ${limit:,.2f} "
+                         "(daily_loss_stop in config/capital.json). No more US Tech 100 trades today; alerts resume "
+                         f"on the next trading day. {A.FOOT}", "us100_daily_stop",
+                         {"model_pnl": st["us_model_pnl"], "limit": limit})
+                continue
             if new != 0 and old == 0:
                 title, body = entry_message(new, info, usd, stop_k, target_r, s)
                 if late:
@@ -176,6 +229,8 @@ def make_pass(s: dict, target_r: float = TARGET_R):
             out.send(f"US Tech 100: current position {A.WORD[st['us_pos']]}", "Caught up after a delay; follow the "
                      "latest alert only.", "us100_catchup")
         close_due = day + pd.Timedelta(hours=15, minutes=45)
+        if st.get("us_halted"):                             # the positions after the stop were never alerted
+            return
         if st["us_pos"] != 0 and now_ny.tz_localize(None) >= close_due and not st["us_close_sent"]:
             out.send(f"US Tech 100: CLOSE your {A.WORD[st['us_pos']].lower()} before 16:00 NY (22:00 Paris)",
                      f"Neither the stop-loss nor the take-profit was hit; the strategy holds nothing overnight. {A.FOOT}",
