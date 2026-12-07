@@ -1,6 +1,12 @@
 {
  "profile": "balanced",
  "btc_leverage": 1,
+ "btc_weight": 0.45,
+ "alt_coins": {
+  "ETH-USD": 0.075,
+  "XRP-USD": 0.075
+ },
+ "us100_gap_filter": true,
  "account_usd": 20,
  "max_spread_bp": {
   "us100": 3,
@@ -8,5 +14,5 @@
  },
  "us100_exits": "bracket",
  "us100_target_r": 3,
- "_help": "profile: conservative, balanced, aggressive or reference_1x (see BACKTEST_REPORT.md and config/profiles.json). btc_leverage (optional): replaces the profile's bitcoin leverage; 1 since 2026-12-07 (your decision), because Capital.com charges 0.06164% a night on leveraged crypto and nothing at 1:1. Remove the line to go back to the profile's 2:1. For no overnight fee, Capital.com's leverage for cryptocurrencies must be 1:1 too (you set that in Capital.com). BestBot leverage (menu 11) keeps 1:1 and 2:1 side by side on paper. account_usd: the money the bot plans with. Position sizes = account x weight x leverage. Orders on Capital.com are also capped by config/capital.json. max_spread_bp: no new position opens when the spread (in basis points of the price) is wider; US Tech 100 breaks even at about 4.4 bp. us100_exits: \"bracket\" sends each US Tech 100 trade with a stop-loss and a take-profit at us100_target_r x the stop (iteration 25, promising); \"rule\" uses the rule's own exit signals."
+ "_help": "profile: conservative, balanced, aggressive or reference_1x (see BACKTEST_REPORT.md and config/profiles.json). BESTBOT+ (your decision, 2026-12-07; ALL_STRATEGIES.md): btc_weight 0.45 replaces the profile's bitcoin weight; alt_coins puts 7.5% each in ether and XRP on bitcoin's trend rule at 1:1 (alerts only, you place those trades yourself); US Tech 100 gets the rest (40%); us100_gap_filter true alerts a US Tech 100 trade only when the opening gap points its way by more than 0.12%. To go back to the plain balanced profile, delete btc_weight, alt_coins and us100_gap_filter. btc_leverage (optional): replaces the profile's bitcoin leverage; 1 since 2026-12-07 (your decision), because Capital.com charges 0.06164% a night on leveraged crypto and nothing at 1:1. Remove the line to go back to the profile's 2:1. For no overnight fee, Capital.com's leverage for cryptocurrencies must be 1:1 too (you set that in Capital.com). BestBot leverage (menu 11) keeps 1:1 and 2:1 side by side on paper. account_usd: the money the bot plans with. Position sizes = account x weight x leverage. Orders on Capital.com are also capped by config/capital.json. max_spread_bp: no new position opens when the spread (in basis points of the price) is wider; US Tech 100 breaks even at about 4.4 bp. us100_exits: \"bracket\" sends each US Tech 100 trade with a stop-loss and a take-profit at us100_target_r x the stop (iteration 25, promising); \"rule\" uses the rule's own exit signals."
 }

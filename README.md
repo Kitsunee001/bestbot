@@ -48,8 +48,21 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | 10 | Performance by market (US Tech 100, bitcoin): win rate, profit factor, average R:R, maximum drawdown, net P/L, and the execution quality of BestBot's orders |
 | 11 | Bitcoin at 1:1 vs 2:1 on paper since 2026-12-07, with Capital.com's overnight fee. Paper only: your live settings don't change. |
 | 12 | Paper test since 2026-12-07: 60% volatility-managed index basket + 40% bitcoin trend, both at 1:1. Paper only. |
+| 13 | Every strategy that worked (iterations 1–31): the combined backtest, each strategy's target after the close, and paper results since 2026-12-07. See `ALL_STRATEGIES.md`. Paper and research only. |
 
 **Commands, for shortcuts and servers:** `BestBot.exe alerts | execute | paper | report | settings | capital | performance | leverage | mix | check`. From the source folder, `python bestbot.py <command>` does the same, and `python bestbot.py backtest` re-runs the backtest.
+
+## BESTBOT+ (live since 2026-12-07, your decision)
+After the review of every strategy that worked (`ALL_STRATEGIES.md`, menu 13), BestBot runs BESTBOT+:
+- **Bitcoin trend:** 45% of the account at 1:1.
+- **Ether and XRP:** 7.5% each, on the same trend rule at 1:1. These are alerts only: you place those trades yourself. BestBot's order safeguards allow only bitcoin without a stop-loss, so no orders are offered for them. Each alert gives the size in Capital.com's minimum steps (0.001 ETH, 1 XRP) and what a repeat of the coin's worst day would cost.
+- **US Tech 100 brackets:** 40% at 5:1, with the **opening-gap filter**. A trade is alerted only when the day's opening gap points its way by more than 0.12%, which keeps about 60% of trades.
+
+**Backtest, 2010–26** (in-sample, so paper is the real test):
+- BESTBOT+: Sharpe 1.59, +29.1% a year, worst drop −19%.
+- The previous setup: Sharpe 1.37, +30.1% a year, worst drop −23%.
+
+**Going back:** delete `btc_weight`, `alt_coins` and `us100_gap_filter` from `configot.json`. Do it in the exe folder too.
 
 ## Bitcoin 1:1 vs 2:1 on paper (menu 11)
 **Live since 2026-12-07 (your decision):** balanced with bitcoin at 1:1, set by `"btc_leverage": 1` in `config\bot.json`. The US Tech 100 part is unchanged. Menu 11 (`BestBot.exe leverage`) keeps two paper copies of the balanced profile side by side, from 2026-12-07:
@@ -106,6 +119,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
 - **`config\bot.json`:**
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
   - `btc_leverage` (optional): replaces the profile's bitcoin leverage. It's `1` since 2026-12-07; delete the line to use the profile's own;
+  - `us100_gap_filter` (optional, off): `true` alerts a US Tech 100 trade only when the opening gap points its way by more than 0.12% (iteration 26a's rule; about 60% of trades kept). It's part of BESTBOT+ in `ALL_STRATEGIES.md`;
   - `account_usd`: the money the bot plans with. Position sizes are the account × weight × leverage.
 - **`config\capital.json`:**
   - the Capital.com mode, market codes and limits;
