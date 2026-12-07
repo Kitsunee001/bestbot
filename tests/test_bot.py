@@ -150,3 +150,17 @@ def test_rebuild_keeps_the_exe_settings(tmp_path):
     (tmp_path / "config" / "capital.json").write_text('{"mode": "live"}')
     got = build.read_settings(tmp_path)
     assert got == {"config/capital.json": b'{"mode": "live"}'}
+
+
+def test_alerts_give_the_stop_in_index_points():
+    from bot import alerts as A
+    orig = (A.btc_message, A.us100_message, A.us100_stop_setting)
+    try:
+        live.patch_alerts(A, {"lev_btc": 2, "lev_us": 5, "us_stop_sigma": 1.0,
+                              "max_spread_bp": {"us100": 3.0, "bitcoin": 50.0}})
+        info = {"time": "10:30", "price": 654.55, "upper": 650.0, "lower": 640.0, "average": 648.0, "sigma": 0.0043}
+        body = A.us100_message(0, 1, info, 40.0, 1.0)[1]
+        assert "set the stop-loss about 116 points from your entry (0.43%)" in body
+        assert "stop-loss about" not in A.us100_message(0, 1, info, 18.0, 1.0)[1]      # below one lot: skip, no stop
+    finally:
+        A.btc_message, A.us100_message, A.us100_stop_setting = orig

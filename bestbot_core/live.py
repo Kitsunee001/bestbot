@@ -85,6 +85,12 @@ def us_lot_note(usd: float, qqq_price: float, max_spread_bp: float) -> str:
             f"if the spread is under about {max_spread_bp / 1e4 * level:.0f} points.")
 
 
+def us_stop_points_note(frac: float, qqq_price: float) -> str:
+    """The protective stop in US Tech 100 points, the unit the Capital.com app takes for a stop-loss distance."""
+    return (f"On Capital.com, set the stop-loss about {frac * qqq_price * NDX_PER_QQQ:.0f} points from your entry "
+            f"({frac:.2%}).")
+
+
 def patch_alerts(A, s: dict) -> None:
     """Profile stop, leverage-aware texts with minimum-step sizes; the signal code itself is untouched."""
     btc_message, us100_message = _orig(A, "btc_message"), _orig(A, "us100_message")
@@ -102,7 +108,10 @@ def patch_alerts(A, s: dict) -> None:
             body = body.replace(f"Position worth ${usd:,.0f} at 1:1.",
                                 f"Position worth ${usd:,.0f} at {lev:g}:1 leverage (margin about ${usd / lev:,.2f}).")
         if new != 0:
-            body = body.replace(A.FOOT, f"{us_lot_note(usd, info['price'], s['max_spread_bp']['us100'])} {A.FOOT}")
+            note = us_lot_note(usd, info["price"], s["max_spread_bp"]["us100"])
+            if stop_k and "skip this trade" not in note:
+                note += f" {us_stop_points_note(stop_k * info['sigma'], info['price'])}"
+            body = body.replace(A.FOOT, f"{note} {A.FOOT}")
         return title, body
 
     A.btc_message, A.us100_message = btc_msg, us_msg
