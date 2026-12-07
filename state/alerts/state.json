@@ -4,15 +4,27 @@
  "us_day": "2026-12-07",
  "us_done": [
   "10:00",
-  "10:30"
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30",
+  "13:00",
+  "13:30",
+  "14:00",
+  "14:30"
  ],
  "us_pos": 0,
  "us_close_sent": false,
  "us_info_sent": true,
  "us_entry_bar": null,
  "us_entry_sigma": null,
- "us_last_bar": 60,
+ "us_last_bar": 300,
  "archive_day": "2026-12-06",
  "us_model_pnl": 0.0,
- "us_halted": false
+ "us_halted": false,
+ "alt_ETH-USD_share": 0.0,
+ "alt_ETH-USD_checked": "2026-12-07",
+ "alt_XRP-USD_share": 0.0,
+ "alt_XRP-USD_checked": "2026-12-07"
 }
