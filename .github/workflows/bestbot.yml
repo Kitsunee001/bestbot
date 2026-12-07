@@ -9,7 +9,12 @@ on:
     - cron: "47 19,20 * * 1-5"     # close reminder before 16:00 New York
     - cron: "30 21 * * 1-5"        # after the close: save the day's minute bars, paper results
     - cron: "20 0 * * *"           # bitcoin target after the 00:00 UTC daily close
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test_alert:
+        description: "Only send a test alert (checks the Discord webhook)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,14 +38,24 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
+      - name: Test alert
+        if: inputs.test_alert
+        env:
+          QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
+          BESTBOT_SCHEDULED: "1"
+        run: |
+          if [ -z "$QTR_WEBHOOK_URL" ]; then echo "The QTR_WEBHOOK_URL secret is not set."; exit 1; fi
+          python bestbot.py alerts --test
+
       - name: Signals (alerts only, no orders)
+        if: ${{ !inputs.test_alert }}
         env:
           QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
           BESTBOT_SCHEDULED: "1"
         run: python bestbot.py alerts --once
 
       - name: Paper results
-        if: github.event.schedule == '30 21 * * 1-5' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '30 21 * * 1-5' || (github.event_name == 'workflow_dispatch' && !inputs.test_alert)
         run: python bestbot.py paper
 
       - name: Keep the state
