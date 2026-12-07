@@ -56,6 +56,7 @@ def settings(profile: str | None = None, account: float | None = None) -> dict:
     p = profs[name]
     acct = float(account if account is not None else cfg.get("account_usd", 100))
     return {"profile": name, "account_usd": acct, **p, "max_spread_bp": {**SPREAD_DEFAULTS, **cfg.get("max_spread_bp", {})},
+            "us100_exits": cfg.get("us100_exits", "rule"), "us100_target_r": float(cfg.get("us100_target_r", 3.0)),
             "btc_usd": acct * p["w_btc"] * p["lev_btc"], "us100_usd": acct * (1 - p["w_btc"]) * p["lev_us"]}
 
 
@@ -263,6 +264,11 @@ def run(argv: list[str], execute: bool = False) -> None:
         patch_alerts(A, s)
         spread_filter(A, s)
         stop_on_request(A)
+        A.us100_pass = _orig(A, "us100_pass")
+        if s["us100_exits"] == "bracket":               # iteration 25: stop-loss + take-profit, no other exits
+            from bestbot_core import brackets
+            A.us100_pass = brackets.make_pass(s, s["us100_target_r"])
+            print(f"US Tech 100 trades come with a stop-loss and a 1:{s['us100_target_r']:g} take-profit.", flush=True)
         A.main(["--btc-usd", f"{s['btc_usd']:.2f}", "--us100-usd", f"{s['us100_usd']:.2f}", *args])
     except SystemExit as e:                         # the copied alerts name TradeBot.exe in their messages
         if isinstance(e.code, str):

@@ -166,13 +166,17 @@ class CapitalCom:
         return self.request("GET", "/api/v1/positions").get("positions", [])
 
     # -- orders (called only by Executor after the user's confirmation)
-    def open_position(self, epic: str, direction: str, size: float, stop_distance: float | None = None) -> dict:
-        """Market position; stop_distance (price points from the fill) attaches a resting stop-loss at the broker."""
+    def open_position(self, epic: str, direction: str, size: float, stop_distance: float | None = None,
+                      profit_distance: float | None = None) -> dict:
+        """Market position; stop_distance / profit_distance (price points from the fill) attach a resting stop-loss /
+        take-profit at the broker."""
         if direction not in ("BUY", "SELL"):
             raise ValueError("direction must be BUY or SELL")
         body = {"epic": epic, "direction": direction, "size": size}
         if stop_distance:
             body["stopDistance"] = stop_distance
+        if profit_distance:
+            body["profitDistance"] = profit_distance
         ref = self.request("POST", "/api/v1/positions", json=body)
         return self.confirm(ref.get("dealReference", ""))
 
@@ -317,7 +321,7 @@ class Executor:
 
     # -- actions
     def target(self, name: str, epic: str, target_units: float, price: float, rules: dict, reason: str,
-               stop_frac: float | None = None) -> list:
+               stop_frac: float | None = None, profit_frac: float | None = None) -> list:
         """Move one market to target_units (signed: + long, - short). Increases on the same side buy only the
         difference; reductions, flips and exits close whole deals, then open the target. stop_frac (a fraction of
         the price, e.g. 0.012 for 1.2%) attaches a stop-loss, resting at the broker, to each position it opens."""
@@ -351,6 +355,10 @@ class Executor:
         stop_pts, widened = stop_distance(stop_frac, mid, rules) if stop_frac and adds else (None, False)
         stop_txt = (f" with a stop-loss {stop_pts:g} points ({stop_pts / mid:.2%}) from the fill"
                     f"{', widened to the market minimum' if widened else ''}") if stop_pts else ""
+        tp_pts, tp_widened = stop_distance(profit_frac, mid, rules) if profit_frac and adds else (None, False)
+        if tp_pts:
+            stop_txt += (f"{' and' if stop_txt else ' with'} a take-profit {tp_pts:g} points ({tp_pts / mid:.2%}) from "
+                         f"the fill{', widened to the market minimum' if tp_widened else ''}")
         lines = [f"close {d} {s:g} ({did})" for _, d, s, did in steps if _ == "CLOSE"]
         lines += [f"open {d} {s:g} {epic} (about ${s * price * lot:,.2f}){stop_txt}" for k, d, s, _x in steps
                   if k == "OPEN"]
@@ -361,7 +369,8 @@ class Executor:
         for kind, direction, size, deal_id in steps:
             try:
                 c = (self.api.close_position(deal_id) if kind == "CLOSE"
-                     else self.api.open_position(epic, direction, size, stop_distance=stop_pts))
+                     else self.api.open_position(epic, direction, size, stop_distance=stop_pts,
+                                                 profit_distance=tp_pts))
             except Exception as e:                    # outcome unknown: block every order until the user checks
                 self.state_dir.mkdir(parents=True, exist_ok=True)
                 (self.state_dir / "UNCONFIRMED").write_text(json.dumps(
@@ -375,7 +384,8 @@ class Executor:
             row = {"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                    "dealReference": c.get("dealReference"), "dealStatus": c.get("dealStatus"), "dealId": c.get("dealId"),
                    "level": c.get("level"), "reason": reason,
-                   **({"stopDistance": stop_pts, "stopLevel": c.get("stopLevel")} if kind == "OPEN" and stop_pts else {})}
+                   **({"stopDistance": stop_pts, "stopLevel": c.get("stopLevel")} if kind == "OPEN" and stop_pts else {}),
+                   **({"profitDistance": tp_pts, "profitLevel": c.get("profitLevel")} if kind == "OPEN" and tp_pts else {})}
             self._log(row)
             done.append(row)
             msg = f"  {kind} {direction} {size:g} {epic}: {c.get('dealStatus')} at {c.get('level')}"

@@ -56,8 +56,11 @@ def compute(account_usd: float, refresh: bool = True, now: pd.Timestamp | None =
     except ValueError:                                       # the holiday table ends
         expected = []
     out["us_missing"] = [str(d.date()) for d in expected if d not in us_days]
+    bot_cfg = json.loads((ROOT / "config" / "bot.json").read_text())
+    target_r = float(bot_cfg.get("us100_target_r", 3.0)) if bot_cfg.get("us100_exits") == "bracket" else None
+    out["us100_exits"] = "bracket" if target_r else "rule"
     for name, p in profiles().items():
-        r_us = EN.us_daily(panel, inp, p["lev_us"], p["us_stop_sigma"] or None).reindex(us_days) \
+        r_us = EN.us_daily(panel, inp, p["lev_us"], p["us_stop_sigma"] or None, target_r).reindex(us_days) \
             if panel is not None else pd.Series(dtype=float)
         r_b, held = EN.btc_daily(df, p["lev_btc"], with_held=True)
         r_b, held = CT.forward_window(r_b), CT.forward_window(held)

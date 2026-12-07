@@ -111,10 +111,67 @@ def us_trades(d, inp, stop_k: float | None = None, margin_dist: float = np.inf, 
     return out
 
 
-def us_daily(d, inp, leverage: float = 1.0, stop_k: float | None = None) -> pd.Series:
-    """Daily return of the US sleeve at a leverage, with margin stop-outs (none at 1x: a 50% intraday move)."""
+def us_bracket_trades(d, inp, target_r: float, stop_k: float = 1.0, margin_dist: float = np.inf,
+                      cost: float = US_COST, slip: float = US_SLIP) -> list[list[float]]:
+    """Per session, the net return of each set-and-forget bracket trade at 1x (iteration 25's us_bracket): entries
+    by the noise-boundary rule when flat, exits only at the stop (stop_k x sigma, or the margin stop-out if nearer),
+    the target (target_r x the stop distance) or the close."""
+    sigma, tw, top, bot = inp
+    n = d.C.shape[1]
+    checks = list(range(29, n - 30, 30))
+    out = []
+    for i in range(len(d)):
+        trades = []
+        out.append(trades)
+        if np.isnan(sigma[i]).any():
+            continue
+        O, H, L, C = d.O[i], d.H[i], d.L[i], d.C[i]
+        pos, entry, stop, tgt, last = 0, 0.0, np.nan, np.nan, 0
+
+        def scan(b0, b1):
+            if b1 < b0:
+                return None
+            lo, hi, op = L[b0:b1 + 1], H[b0:b1 + 1], O[b0:b1 + 1]
+            s_hit = lo <= stop if pos > 0 else hi >= stop
+            t_hit = hi >= tgt if pos > 0 else lo <= tgt
+            js = int(np.argmax(s_hit)) if s_hit.any() else None
+            jt = int(np.argmax(t_hit)) if t_hit.any() else None
+            if js is not None and (jt is None or js <= jt):
+                px = min(op[js], stop) if pos > 0 else max(op[js], stop)
+                return px * ((1 - slip) if pos > 0 else (1 + slip))
+            if jt is not None:
+                return max(op[jt], tgt) if pos > 0 else min(op[jt], tgt)
+            return None
+
+        for k in checks:
+            if pos != 0:
+                px = scan(last, k)
+                if px is not None:
+                    trades.append(pos * (px / entry - 1) - 2 * cost)
+                    pos = 0
+            if pos == 0:
+                c = C[k]
+                ub, lb = top[i] * (1 + sigma[i, k]), bot[i] * (1 - sigma[i, k])
+                want = 1 if c > ub else (-1 if c < lb else 0)
+                if want:
+                    pos, entry = want, O[k + 1]
+                    dist = stop_k * sigma[i, k]
+                    stop = entry * (1 - pos * min(dist, margin_dist))
+                    tgt = entry * (1 + pos * target_r * dist)
+            last = k + 1
+        if pos != 0:
+            px = scan(last, n - 1)
+            px = C[-1] if px is None else px
+            trades.append(pos * (px / entry - 1) - 2 * cost)
+    return out
+
+
+def us_daily(d, inp, leverage: float = 1.0, stop_k: float | None = None, target_r: float | None = None) -> pd.Series:
+    """Daily return of the US sleeve at a leverage, with margin stop-outs (none at 1x: a 50% intraday move). With
+    target_r, the set-and-forget bracket version (iteration 25)."""
     margin = 0.5 / leverage if leverage > 1 else np.inf
-    trades = us_trades(d, inp, stop_k, margin)
+    trades = (us_bracket_trades(d, inp, target_r, stop_k or 1.0, margin) if target_r
+              else us_trades(d, inp, stop_k, margin))
     m = [np.prod([max(1.0 + leverage * r, 0.0) for r in t]) if t else 1.0 for t in trades]
     return pd.Series(np.array(m) - 1.0, index=pd.DatetimeIndex(d.dates))
 

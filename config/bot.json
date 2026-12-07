@@ -1,6 +1,11 @@
 {
  "profile": "balanced",
  "account_usd": 20,
- "max_spread_bp": {"us100": 3, "bitcoin": 50},
- "_help": "profile: conservative, balanced, aggressive or reference_1x (see BACKTEST_REPORT.md and config/profiles.json). account_usd: the money the bot plans with. Position sizes = account x weight x leverage. Orders on Capital.com are also capped by config/capital.json. max_spread_bp: no new position opens when the spread (in basis points of the price) is wider; US Tech 100 breaks even at about 4.4 bp."
+ "max_spread_bp": {
+  "us100": 3,
+  "bitcoin": 50
+ },
+ "us100_exits": "bracket",
+ "us100_target_r": 3,
+ "_help": "profile: conservative, balanced, aggressive or reference_1x (see BACKTEST_REPORT.md and config/profiles.json). account_usd: the money the bot plans with. Position sizes = account x weight x leverage. Orders on Capital.com are also capped by config/capital.json. max_spread_bp: no new position opens when the spread (in basis points of the price) is wider; US Tech 100 breaks even at about 4.4 bp. us100_exits: \"bracket\" sends each US Tech 100 trade with a stop-loss and a take-profit at us100_target_r x the stop (iteration 25, promising); \"rule\" uses the rule's own exit signals."
 }

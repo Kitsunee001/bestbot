@@ -1,7 +1,7 @@
 """Build BestBot.exe: the whole bot in one folder (dist/BestBot/) that runs on Windows without Python.
 
 Run from the BestBot folder with a Python that has PyInstaller (6.22.3 was used; the research project's .venv has it):
-    ..\quant-trend-research\.venv\Scripts\python tools\build_exe.py
+    ../quant-trend-research/.venv/Scripts/python tools/build_exe.py
 
 The folder holds everything next to the exe (--contents-directory .), so config/, state/, logs/ and data/ stay
 writable and visible. A rebuild replaces dist/BestBot/, but first copies back the QQQ minute sessions the exe saved
