@@ -6,6 +6,8 @@
 # WHY THIS FILE IS NEW (2026-12-07): the first workflow file, bestbot.yml, was created by commits under another person's
 # old-style no-reply address. GitHub never started a scheduled run for it, even after the owner changed its cron lines.
 # hosted.yml is a fresh copy created by the owner's account, so GitHub registers its schedule from scratch.
+# RESULT: even this fresh copy got no scheduled run (8 test slots, 22:40-23:20 UTC on 2026-12-07; manual runs work),
+# so GitHub's scheduler isn't firing for this account. The PC timer (tools/pc_timer.py) starts the runs instead.
 # Outside timers (the PC timer, cron-job.org) can also start this workflow through the API (workflow_dispatch, trigger
 # "check", or "paper" after the close); HOSTING.md has the setup. Runs go one at a time, and the alert state committed
 # by each run stops a second run from repeating an alert.
@@ -17,7 +19,6 @@ on:
     - cron: "47 19,20 * * 1-5"     # close reminder before 16:00 New York
     - cron: "30 21 * * 1-5"        # after the close: save the day's minute bars, paper results
     - cron: "25 0 * * *"           # bitcoin target after the 00:00 UTC daily close
-    - cron: "*/5 22,23 * * *"      # TEMPORARY test (2026-12-07): proves GitHub starts scheduled runs; removed after the first one
   workflow_dispatch:
     inputs:
       test_alert:
