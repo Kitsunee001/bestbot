@@ -1,16 +1,17 @@
-"""Bitcoin at 1:1 vs 2:1, side by side on paper (2026-12-07, user request). Paper only: nothing here trades, and the
-live configuration is unchanged (config/bot.json: balanced, bitcoin at 2:1).
+"""Bitcoin at 1:1 vs 2:1, side by side on paper (2026-12-07, user request). Paper only: nothing here trades, and this
+command never changes the live configuration. Since 2026-12-07, your decision, live runs balanced with bitcoin at
+1:1 ("btc_leverage": 1 in config/bot.json); the 2:1 copy continues here on paper.
 
 WHY. The CFD research campaign (quant-trend-research iteration 28, CFD_RESEARCH_REPORT.md) priced bitcoin with
 Capital.com's published overnight fee instead of the backtest's (13-week T-bill + 4%) / 360:
   - leveraged crypto pays 0.06164% of the position's value a night, about 22.5% a year;
   - 1:1 positions pay no overnight fee.
-Under that fee, 2023-26: 1:1 made +19.9% a year with a worst drop of -21%; 2:1 made +18.2% with -46%. Live stays at
-2:1 until this comparison is judged.
+Under that fee, 2023-26: 1:1 made +19.9% a year with a worst drop of -21%; 2:1 made +18.2% with -46%. The reviews
+below say whether 1:1 stays.
 
 THE TWO PAPER ACCOUNTS: copies of the balanced profile that differ only in bitcoin's leverage.
-  - 2:1 (balanced, as it runs): 60% bitcoin trend at 2:1 + 40% US Tech 100 brackets at 5:1.
-  - 1:1 (the candidate, config/experimental/btc_trend_1x.json): the same with bitcoin at 1:1.
+  - 2:1 (the balanced profile as the backtest chose it): 60% bitcoin trend at 2:1 + 40% US Tech 100 brackets at 5:1.
+  - 1:1 (config/experimental/btc_trend_1x.json, live since 2026-12-07): the same with bitcoin at 1:1.
 They use the same signals, fills and saved data as `BestBot paper` (bestbot_core/engines.py, portfolio.py). The costs
 are Capital.com's (international pages, read 2026-12-07; quant-trend-research/qtr/cfd.py):
   - bitcoin trading: 7.21 bp a side (half the $50 spread at $48,000, plus 2 bp slippage) on every change of position;
@@ -37,9 +38,9 @@ THE DECISION RULE (frozen in config/experimental/btc_trend_1x.json on 2026-12-07
 2027-12-07): 1:1 is preferred unless 2:1's extra return since 2026-12-07 is larger than its extra worst drop (both in
 percentage points). Before the first review the verdict is provisional.
 
-Switching live is your decision, and nothing here changes it. On Capital.com, the leverage setting for
-cryptocurrencies must be 1:1 for positions to be exempt from the overnight fee. You change it yourself: the bot never
-changes account settings, and 'BestBot capital' warns when it isn't 1:1.
+The live leverage is your decision ("btc_leverage" in config/bot.json), and nothing here changes it. On Capital.com,
+the leverage setting for cryptocurrencies must also be 1:1 for positions to be exempt from the overnight fee. You
+change it yourself: the bot never changes account settings, and 'BestBot capital' warns when it isn't 1:1.
 
   BestBot leverage            # paper since 2026-12-07 (updates the data first)
   BestBot leverage --offline  # with the data already saved
@@ -70,8 +71,8 @@ US_MARGIN_RATE = 0.05                           # US Tech 100 margin at the EU r
 REFERENCE_FROM = ("2023-01-01", "2015-06-01")   # backtest windows, both ending the day before START
 
 
-def label(lev: float) -> str:
-    return f"{lev:g}:1 (balanced)" if lev > 1 else f"{lev:g}:1 (candidate)"
+def label(lev: float, live_lev: float | None = None) -> str:
+    return f"{lev:g}:1 (live)" if live_lev is not None and lev == live_lev else f"{lev:g}:1 (paper only)"
 
 
 # =============================================================================== the bitcoin sleeve
@@ -306,8 +307,8 @@ def compute(refresh: bool = True, now: pd.Timestamp | None = None, start: pd.Tim
 def show(out: dict) -> None:
     a, b = (out["accounts"][f"{L:g}"] for L in LEVERAGES)
     lv = out["live"]
-    print(f"Bitcoin 1:1 vs 2:1 on paper since {out['start']} (paper only; nothing is traded). Live stays as it is: "
-          f"{lv['profile']}, bitcoin at {lv['lev_btc']:g}:1.")
+    print(f"Bitcoin 1:1 vs 2:1 on paper since {out['start']} (paper only; nothing is traded). Live: "
+          f"{lv['profile']} with bitcoin at {lv['lev_btc']:g}:1 (config/bot.json; this command never changes it).")
     print(f"Both accounts start with ${out['account_usd']:,.2f}: {out['profile']['w_btc']:.0%} bitcoin trend, "
           f"{1 - out['profile']['w_btc']:.0%} US Tech 100 brackets at {out['profile']['lev_us']:g}:1. Capital.com's "
           f"costs: bitcoin {out['costs']['btc_cost_per_side_bp']:.1f} bp a side; overnight fee "
@@ -323,7 +324,7 @@ def show(out: dict) -> None:
             ("margin used overnight", lambda x: f"{x['margin_avg_held']:.0%} avg, {x['margin_max']:.0%} max"),
             ("margin with a US Tech 100 trade", lambda x: f"{x['margin_max_with_us']:.0%} max"),
             ("margin close-outs", lambda x: f"{x['closeouts']}")]
-    print(f"\n  {'':34s} {label(a['leverage']):>20s} {label(b['leverage']):>20s}")
+    print(f"\n  {'':34s} {label(a['leverage'], lv['lev_btc']):>20s} {label(b['leverage'], lv['lev_btc']):>20s}")
     for name, f in rows:
         print(f"  {name:34s} {f(a):>20s} {f(b):>20s}")
     print(f"  (US Tech 100 sessions included: {out['us_sessions']}, saved through {out['us_saved_through']}; bitcoin "
@@ -377,9 +378,9 @@ def show(out: dict) -> None:
     for r in out["reference"]:
         print(f"  {r['from']} to {r['to']}: 1:1 {r['1']['cagr']:+.1%} a year, worst {r['1']['worst_drop']:.0%}; "
               f"2:1 {r['2']['cagr']:+.1%} a year, worst {r['2']['worst_drop']:.0%}")
-    print("\nSwitching live is your decision. On Capital.com the leverage setting for cryptocurrencies must be 1:1 "
-          "for the fee exemption; you change it yourself (the bot never changes account settings), and the deal "
-          "ticket then shows the overnight fee before you trade.")
+    print("\nThe live leverage is your decision (btc_leverage in config/bot.json). For the fee exemption, Capital.com's "
+          "leverage setting for cryptocurrencies must also be 1:1; you change it yourself (the bot never changes "
+          "account settings), and the deal ticket shows the overnight fee before you trade.")
     print("These are paper results. This is research, not investment advice.")
 
 

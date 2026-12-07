@@ -9,7 +9,7 @@ The full evidence is in `quant-trend-research/CFD_RESEARCH_REPORT.md`.
 
 | File | Candidate | Why it's here | Status |
 |---|---|---|---|
-| `btc_trend_1x.json` | Bitcoin trend version B at 1:1 instead of 2:1 | Capital.com's overnight fee on leveraged crypto (0.062% a night, about 22.5% a year) made 2:1 worse than 1:1 in 2023-26. Unleveraged positions pay no overnight fee. | candidate for a configuration change; paper first |
+| `btc_trend_1x.json` | Bitcoin trend version B at 1:1 instead of 2:1 | Capital.com's overnight fee on leveraged crypto (0.062% a night, about 22.5% a year) made 2:1 worse than 1:1 in 2023-26. Unleveraged positions pay no overnight fee. | live since 2026-12-07 (your decision: `"btc_leverage": 1` in `config/bot.json`, not this file); menu 11 keeps 1:1 and 2:1 side by side on paper |
 | `portfolio_btc1x_us100.json` | 60% bitcoin trend at 1:1 + US Tech 100 brackets at 0.5-1% risk per trade | The most robust configuration for every account size tested ($20-$1,000) | candidate; paper first |
 | `us100_brackets_gap_filter.json` | US Tech 100 brackets, only when the opening gap points the trade's way (top 30% of training) | Smaller drawdowns out of sample, with 65% fewer trades; Sharpe not higher | paper only |
 | `orb60_long_gap_aligned.json` | New: a 60-minute opening-range breakout, long only, gap up | The most robust new strategy (PBO 0.02, survives double costs, positive on the S&P 500), but weak out of sample (Sharpe 0.12) | paper only |

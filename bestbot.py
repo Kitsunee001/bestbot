@@ -77,6 +77,10 @@ def cmd_settings(args):
     print(f"Profile: {s['profile']}  |  account ${s['account_usd']:,.2f}  (change them in config/bot.json)")
     print(f"  Bitcoin: {s['w_btc']:.0%} of the account at {s['lev_btc']}:1 -> positions up to ${s['btc_usd']:,.2f}"
           f" (margin up to ${s['btc_usd'] / s['lev_btc']:,.2f})")
+    if s.get("btc_leverage_set"):
+        print(f"    (bitcoin leverage from btc_leverage in config/bot.json; the {s['profile']} profile itself uses "
+              f"{s['profile_lev_btc']}:1. For no overnight fee, Capital.com's leverage for cryptocurrencies must be 1:1 "
+              "too: you set that in Capital.com.)")
     print(f"  US Tech 100: {1 - s['w_btc']:.0%} at {s['lev_us']}:1, {stop} -> positions of ${s['us100_usd']:,.2f}"
           f" (margin ${s['us100_usd'] / s['lev_us']:,.2f})")
     print("  Capital.com orders are also capped by max_order_usd / max_total_usd in config/capital.json.")

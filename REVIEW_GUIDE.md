@@ -9,6 +9,8 @@ advice.*
    - `bot/alerts.py`: the bitcoin trend target is computed once a day.
    - `bestbot_core/brackets.py` `make_pass`: the US Tech 100 checks run every 30 minutes.
 2. **Sizing.** `bestbot_core/live.py` `settings`: account × weight × leverage (`config/bot.json`, `config/profiles.json`).
+   `btc_leverage` in `config/bot.json` replaces the profile's bitcoin leverage: 1:1 since 2026-12-07 (tests:
+   `tests/test_btc_leverage.py`).
 3. **Spread filter.** No new position opens when the live spread is above `max_spread_bp` (`live.spread_filter`,
    `brackets.bracket_order`). Exits are never blocked.
 4. **`Executor.target`** (`bot/capital_com.py`). This is the one place orders are built. In order, it:

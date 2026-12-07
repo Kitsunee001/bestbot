@@ -55,12 +55,22 @@ def _orig(A, name: str):
 
 
 def settings(profile: str | None = None, account: float | None = None) -> dict:
+    """The profile's weights and leverages, with your account size. "btc_leverage" in config/bot.json, if set,
+    replaces the configured profile's bitcoin leverage; a profile chosen with --profile keeps its own. Since
+    2026-12-07 you run balanced with bitcoin at 1:1, because of Capital.com's overnight fee on leveraged crypto
+    ('BestBot leverage' keeps both on paper)."""
     cfg = json.loads(BOT_CONFIG.read_text())
     name = profile or cfg.get("profile", "conservative")
     profs = json.loads(PROFILE_FILE.read_text())["profiles"]
     if name not in profs:
         raise SystemExit(f"Unknown profile {name!r}. Choose one of: {', '.join(profs)} (config/bot.json).")
-    p = profs[name]
+    p = dict(profs[name])
+    p["profile_lev_btc"], p["btc_leverage_set"] = p["lev_btc"], False
+    lev = cfg.get("btc_leverage")
+    if profile is None and lev is not None:
+        if isinstance(lev, bool) or not isinstance(lev, (int, float)) or not 0 < lev <= 5:
+            raise SystemExit(f"btc_leverage in config/bot.json must be a number above 0 (1 = no leverage), not {lev!r}.")
+        p["lev_btc"], p["btc_leverage_set"] = (int(lev) if float(lev).is_integer() else float(lev)), True
     acct = float(account if account is not None else cfg.get("account_usd", 100))
     return {"profile": name, "account_usd": acct, **p, "max_spread_bp": {**SPREAD_DEFAULTS, **cfg.get("max_spread_bp", {})},
             "us100_exits": cfg.get("us100_exits", "rule"), "us100_target_r": float(cfg.get("us100_target_r", 3.0)),
@@ -333,7 +343,8 @@ def run(argv: list[str], execute: bool = False) -> None:
     STOP.unlink(missing_ok=True)                    # an old stop request must not end this run
     try:
         stop = " with the 1-sigma stop" if s["us_stop_sigma"] else ""
-        print(f"BestBot | profile {s['profile']}: {s['w_btc']:.0%} bitcoin at {s['lev_btc']}:1, "
+        set_ = " (btc_leverage)" if s.get("btc_leverage_set") else ""
+        print(f"BestBot | profile {s['profile']}: {s['w_btc']:.0%} bitcoin at {s['lev_btc']}:1{set_}, "
               f"{1 - s['w_btc']:.0%} US Tech 100 at {s['lev_us']}:1{stop} | account ${s['account_usd']:,.0f} | "
               f"spread limits {s['max_spread_bp']['us100']:g} bp / {s['max_spread_bp']['bitcoin']:g} bp", flush=True)
         if s["lev_btc"] > EU_CRYPTO_CAP:

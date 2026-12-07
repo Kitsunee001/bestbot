@@ -182,7 +182,8 @@ def reference() -> dict:
     from bot import crypto_trend_paper as CT
     from qtr import intraday as I
     cfg = json.loads((ROOT / "config" / "bot.json").read_text())
-    prof = json.loads((ROOT / "config" / "profiles.json").read_text())["profiles"][cfg.get("profile", "balanced")]
+    from bestbot_core import live
+    prof = live.settings()                          # the configured profile, with btc_leverage if set
     target_r = float(cfg.get("us100_target_r", 3.0))
     d, _ = I.quality_filter(I.load_histdata("NSXUSD"))
     inp = EN.us_inputs(d)

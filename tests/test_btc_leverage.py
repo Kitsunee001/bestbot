@@ -142,3 +142,27 @@ def test_paper_worst_drop_starts_from_the_starting_value():
     assert dd == pytest.approx(0.97 * 0.98 - 1) and dd == pytest.approx(BL.worst_drop(eq))
     src = (ROOT / "bestbot_core" / "paper.py").read_text()
     assert "eq.cummax().clip(lower=1.0)" in src
+
+
+def test_btc_leverage_in_bot_json_replaces_the_profiles_bitcoin_leverage(tmp_path, monkeypatch):
+    from bestbot_core import live
+    cfg = {k: v for k, v in json.loads(live.BOT_CONFIG.read_text()).items() if k != "btc_leverage"}
+    f = tmp_path / "bot.json"
+    monkeypatch.setattr(live, "BOT_CONFIG", f)
+    f.write_text(json.dumps({**cfg, "profile": "balanced", "btc_leverage": 1, "account_usd": 20}))
+    s = live.settings()
+    assert s["lev_btc"] == 1 and s["profile_lev_btc"] == 2 and s["btc_leverage_set"]
+    assert s["btc_usd"] == pytest.approx(20 * 0.6) and s["w_btc"] == 0.6 and s["lev_us"] == 5
+    assert s["us100_usd"] == pytest.approx(20 * 0.4 * 5)                  # US Tech 100 unchanged
+    assert live.settings("balanced")["lev_btc"] == 2                      # a profile chosen with --profile keeps its own
+    for bad in (0, -1, "1", True):
+        f.write_text(json.dumps({**cfg, "profile": "balanced", "btc_leverage": bad}))
+        with pytest.raises(SystemExit):
+            live.settings()
+    f.write_text(json.dumps({**cfg, "profile": "balanced"}))             # no line: the profile's 2:1
+    assert live.settings()["lev_btc"] == 2 and not live.settings()["btc_leverage_set"]
+
+
+def test_the_comparison_labels_the_live_leverage():
+    assert BL.label(1.0, 1) == "1:1 (live)" and BL.label(2.0, 1) == "2:1 (paper only)"
+    assert BL.label(2.0, 2) == "2:1 (live)"
