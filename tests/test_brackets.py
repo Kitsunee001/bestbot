@@ -113,3 +113,12 @@ def test_orders_carry_stop_and_take_profit(tmp_path):
     ex.target("US Tech 100 momentum", "US100", 0.2, 100.0, rules, "entry", stop_frac=0.005, profit_frac=0.015)
     assert api.opened == [{"epic": "US100", "direction": "BUY", "size": 0.2, "stop": 0.5, "profit": 1.5}]
     assert "stop-loss 0.5 points (0.50%)" in asked[-1] and "take-profit 1.5 points (1.50%)" in asked[-1]
+
+
+def test_replay_of_a_saved_day_sends_entry_and_exit():
+    from bestbot_core import replay
+    sent = replay.replay("2026-12-04")
+    kinds = [k for k, _, _ in sent]
+    assert "us100" in kinds and "us100_exit" in kinds
+    entry = next(b for k, _, b in sent if k == "us100")
+    assert "Set a stop-loss" in entry and "take-profit" in entry

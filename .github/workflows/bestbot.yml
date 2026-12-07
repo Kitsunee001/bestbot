@@ -15,6 +15,10 @@ on:
         description: "Only send a test alert (checks the Discord webhook)"
         type: boolean
         default: false
+      replay_day:
+        description: "Test: replay a past day's alerts to Discord (YYYY-MM-DD; leave empty for a normal run)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -47,15 +51,22 @@ jobs:
           if [ -z "$QTR_WEBHOOK_URL" ]; then echo "The QTR_WEBHOOK_URL secret is not set."; exit 1; fi
           python bestbot.py alerts --test
 
+      - name: Replay test
+        if: ${{ inputs.replay_day != '' && inputs.replay_day != null }}
+        env:
+          QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
+          REPLAY_DAY: ${{ inputs.replay_day }}
+        run: python bestbot.py replay --day "$REPLAY_DAY" --send
+
       - name: Signals (alerts only, no orders)
-        if: ${{ !inputs.test_alert }}
+        if: ${{ !inputs.test_alert && (inputs.replay_day == '' || inputs.replay_day == null) }}
         env:
           QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
           BESTBOT_SCHEDULED: "1"
         run: python bestbot.py alerts --once
 
       - name: Paper results
-        if: github.event.schedule == '30 21 * * 1-5' || (github.event_name == 'workflow_dispatch' && !inputs.test_alert)
+        if: github.event.schedule == '30 21 * * 1-5' || (github.event_name == 'workflow_dispatch' && !inputs.test_alert && inputs.replay_day == '')
         run: python bestbot.py paper
 
       - name: Keep the state

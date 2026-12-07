@@ -11,6 +11,7 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   background run the live signals in the background on this PC (alerts only; survives closing the window)
   status     is the background copy running? Its latest log lines
   stop       stop the background copy cleanly
+  replay     test: run a past day's saved data through the live alert code (--day YYYY-MM-DD, --send for Discord)
   check      self-test: the libraries load inside this build
   backtest   re-run the backtest (from the source folder, which has the minute data)
 
@@ -45,7 +46,8 @@ LIVE_PHRASE = "I UNDERSTAND THE RISK"
 def _for_the_packager():
     """Never called: names the modules so the packager bundles them and the libraries they use."""
     import bestbot_core.backtest, bestbot_core.engines, bestbot_core.live, bestbot_core.paper  # noqa: F401
-    import bestbot_core.portfolio, bot.alerts, bot.capital_com, bot.variant_paper  # noqa: F401
+    import bestbot_core.portfolio, bestbot_core.brackets, bestbot_core.replay  # noqa: F401
+    import bot.alerts, bot.capital_com, bot.variant_paper  # noqa: F401
 
 
 def live_flag(args: list[str]) -> list[str]:
@@ -167,6 +169,14 @@ def run(cmd: str, args: list[str]) -> int:
             cmd_status(args)
         elif cmd == "stop":
             cmd_stop(args)
+        elif cmd == "replay":
+            import argparse
+            from bestbot_core import replay
+            ap = argparse.ArgumentParser(prog="BestBot replay")
+            ap.add_argument("--day", required=True)
+            ap.add_argument("--send", action="store_true", help="also send the alerts to Discord, marked as a test")
+            a = ap.parse_args(args)
+            replay.replay(a.day, a.send)
         elif cmd == "backtest":
             importlib.import_module("bestbot_core.backtest").main()
         return 0
@@ -228,7 +238,8 @@ def menu() -> int:
             return 0
 
 
-COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop"}
+COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
+            "replay"}
 
 
 def main(argv=None) -> int:
