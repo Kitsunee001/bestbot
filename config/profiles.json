@@ -1,0 +1,31 @@
+{
+ "created_utc": "2026-12-06T23:52:25+00:00",
+ "selected_on": "training 2015-06-01..2020-12-31",
+ "note": "Chosen by bestbot_core/backtest.py; see BACKTEST_REPORT.md. Paper results count from 2026-12-07.",
+ "profiles": {
+  "conservative": {
+   "w_btc": 0.7,
+   "lev_btc": 1,
+   "lev_us": 3,
+   "us_stop_sigma": 1.0
+  },
+  "balanced": {
+   "w_btc": 0.6,
+   "lev_btc": 2,
+   "lev_us": 5,
+   "us_stop_sigma": 1.0
+  },
+  "aggressive": {
+   "w_btc": 1.0,
+   "lev_btc": 3,
+   "lev_us": 1,
+   "us_stop_sigma": 0.0
+  },
+  "reference_1x": {
+   "w_btc": 0.5,
+   "lev_btc": 1,
+   "lev_us": 1,
+   "us_stop_sigma": 1.0
+  }
+ }
+}

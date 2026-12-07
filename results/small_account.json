@@ -1,0 +1,278 @@
+{
+ "20": {
+  "12": {
+   "cash (paper first)": {
+    "starts": 59,
+    "median": 20.0,
+    "p10": 20.0,
+    "p90": 20.0,
+    "worst": 20.0,
+    "best": 20.0,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "bitcoin trend only, 1:1": {
+    "starts": 59,
+    "median": 21.99366581796875,
+    "p10": 18.785959530429682,
+    "p90": 27.750075602773464,
+    "worst": 15.916097803124996,
+    "best": 30.817072879296877,
+    "share_below_20": 0.23728813559322035,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "conservative": {
+    "starts": 59,
+    "median": 22.533397291098215,
+    "p10": 19.087179680257922,
+    "p90": 25.860621261294362,
+    "worst": 17.81841265664063,
+    "best": 26.53754174230521,
+    "share_below_20": 0.13559322033898305,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 43.152542372881356
+   },
+   "balanced": {
+    "starts": 59,
+    "median": 24.970452898745425,
+    "p10": 19.29697350887837,
+    "p90": 32.31919227712174,
+    "worst": 16.094055433951162,
+    "best": 34.61492043371792,
+    "share_below_20": 0.15254237288135594,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "aggressive (over EU cap)": {
+    "starts": 59,
+    "median": 21.574531375769407,
+    "p10": 12.750569854971706,
+    "p90": 43.92529585817707,
+    "worst": 7.839400492625378,
+    "best": 54.53182160110905,
+    "share_below_20": 0.4576271186440678,
+    "share_touched_10": 0.1016949152542373,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "1:1 reference": {
+    "starts": 59,
+    "median": 21.368809133984357,
+    "p10": 19.425880006757808,
+    "p90": 23.47632879074219,
+    "worst": 17.743963350390626,
+    "best": 24.400924816601556,
+    "share_below_20": 0.15254237288135594,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 125.72881355932203
+   }
+  },
+  "36": {
+   "cash (paper first)": {
+    "starts": 35,
+    "median": 20.0,
+    "p10": 20.0,
+    "p90": 20.0,
+    "worst": 20.0,
+    "best": 20.0,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "bitcoin trend only, 1:1": {
+    "starts": 35,
+    "median": 29.531033470898475,
+    "p10": 26.809134393203163,
+    "p90": 33.62081561085939,
+    "worst": 22.83918039941409,
+    "best": 41.135302428515686,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "conservative": {
+    "starts": 35,
+    "median": 31.893526200939167,
+    "p10": 28.82338294507267,
+    "p90": 33.243221836194515,
+    "worst": 27.80051040452868,
+    "best": 34.240589911130314,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 9.457142857142857
+   },
+   "balanced": {
+    "starts": 35,
+    "median": 46.71296849368256,
+    "p10": 36.019758281641074,
+    "p90": 51.82684044213005,
+    "worst": 31.232166695500055,
+    "best": 56.577501801272966,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "aggressive (over EU cap)": {
+    "starts": 35,
+    "median": 38.47836797859154,
+    "p10": 29.07099293176137,
+    "p90": 60.43391465872851,
+    "worst": 20.275086596554278,
+    "best": 69.96204474098593,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.2857142857142857,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "1:1 reference": {
+    "starts": 35,
+    "median": 25.089240022460952,
+    "p10": 22.287267348476547,
+    "p90": 26.218267771015615,
+    "worst": 21.074012996874984,
+    "best": 27.24259517089843,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 363.57142857142856
+   }
+  }
+ },
+ "100": {
+  "12": {
+   "cash (paper first)": {
+    "starts": 59,
+    "median": 20.0,
+    "p10": 20.0,
+    "p90": 20.0,
+    "worst": 20.0,
+    "best": 20.0,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "bitcoin trend only, 1:1": {
+    "starts": 59,
+    "median": 22.04978569585937,
+    "p10": 17.888961180140637,
+    "p90": 29.069088867539055,
+    "worst": 14.999316469453127,
+    "best": 30.609103856367245,
+    "share_below_20": 0.3050847457627119,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "conservative": {
+    "starts": 59,
+    "median": 22.838114748875473,
+    "p10": 19.266159851799085,
+    "p90": 27.53538103954117,
+    "worst": 17.15104059228471,
+    "best": 28.1466725507836,
+    "share_below_20": 0.1694915254237288,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "balanced": {
+    "starts": 59,
+    "median": 25.365568968852173,
+    "p10": 17.667144290966885,
+    "p90": 33.53543713903591,
+    "worst": 14.06054881568068,
+    "best": 34.85935047439718,
+    "share_below_20": 0.1864406779661017,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "aggressive (over EU cap)": {
+    "starts": 59,
+    "median": 20.770034499930517,
+    "p10": 12.097849000380966,
+    "p90": 45.77499882093416,
+    "worst": 7.540251386083963,
+    "best": 54.00835011285406,
+    "share_below_20": 0.4745762711864407,
+    "share_touched_10": 0.11864406779661017,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "1:1 reference": {
+    "starts": 59,
+    "median": 22.142576517209122,
+    "p10": 19.425178507859172,
+    "p90": 24.87999237048506,
+    "worst": 18.398952738479753,
+    "best": 25.229582478027865,
+    "share_below_20": 0.1864406779661017,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   }
+  },
+  "36": {
+   "cash (paper first)": {
+    "starts": 35,
+    "median": 20.0,
+    "p10": 20.0,
+    "p90": 20.0,
+    "worst": 20.0,
+    "best": 20.0,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "bitcoin trend only, 1:1": {
+    "starts": 35,
+    "median": 31.635636770664004,
+    "p10": 28.20120475619536,
+    "p90": 36.92458209327346,
+    "worst": 23.983900808242176,
+    "best": 38.71465424035166,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "conservative": {
+    "starts": 35,
+    "median": 35.0471034448591,
+    "p10": 28.825537245533994,
+    "p90": 36.72592699592561,
+    "worst": 27.356057365104263,
+    "best": 37.87502538994308,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "balanced": {
+    "starts": 35,
+    "median": 50.843880501375935,
+    "p10": 34.25387290627924,
+    "p90": 56.27973397851753,
+    "worst": 31.184773192826285,
+    "best": 60.988552941848255,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "aggressive (over EU cap)": {
+    "starts": 35,
+    "median": 38.98627605206107,
+    "p10": 29.498285883196786,
+    "p90": 61.34103916382148,
+    "worst": 19.923985674091487,
+    "best": 71.87688998623791,
+    "share_below_20": 0.02857142857142857,
+    "share_touched_10": 0.3142857142857143,
+    "us_sessions_skipped_avg": 0.0
+   },
+   "1:1 reference": {
+    "starts": 35,
+    "median": 28.75241242641621,
+    "p10": 25.461179620247567,
+    "p90": 30.17696623246883,
+    "worst": 25.054707055525665,
+    "best": 30.437981435629304,
+    "share_below_20": 0.0,
+    "share_touched_10": 0.0,
+    "us_sessions_skipped_avg": 0.0
+   }
+  }
+ }
+}

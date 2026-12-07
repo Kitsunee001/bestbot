@@ -1,0 +1,9 @@
+[Unit]
+Description=Run BestBot's paper results every day after the US close
+
+[Timer]
+OnCalendar=*-*-* 23:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

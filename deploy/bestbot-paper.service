@@ -1,0 +1,12 @@
+[Unit]
+Description=BestBot daily paper results (paper only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=@DIR@/bestbot.env
+ExecStart=@DIR@/.venv/bin/python bestbot.py paper
+StandardInput=null

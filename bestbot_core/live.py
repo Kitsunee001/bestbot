@@ -1,0 +1,263 @@
+"""BestBot live signals (2026-12-07): the tested trade alerts (bot/alerts.py, copied unchanged), with position sizes
+from your leverage profile and the cost protections the research supports.
+
+  - Sizes: bitcoin position = account x bitcoin weight x bitcoin leverage. US Tech 100 position = account x
+    (1 - weight) x US leverage. The profile also sets the US Tech 100 protective stop.
+  - The alert texts give the leverage, the margin, and the size in Capital.com's minimum steps: 0.001 US Tech 100
+    contract, 0.0001 BTC. A size below one step is flagged "skip", because it can't be traded.
+  - Spread filter. US Tech 100 intraday momentum breaks even at about 2.2 bp per side, a spread of about 4.4 bp
+    (ALERTS.md, iteration 4). So no new position opens when the spread is wider than max_spread_bp (config/bot.json:
+    3 bp for US Tech 100, 50 bp for bitcoin). Exits are never blocked. With --execute the live spread is read from
+    Capital.com; the alerts state the limit in index points.
+  - Orders on Capital.com (--execute): every order is shown and needs your typed YES. They also need a console where
+    you can type, so a hosted or unattended copy never places orders. Real money needs the three live switches of
+    bot/capital_com.py, and the limits in config/capital.json apply.
+  - One copy at a time: a running copy holds state/bestbot.lock, and a second copy refuses to start. A copy running in
+    the background stops cleanly when state/STOP appears ('BestBot stop').
+  - Scheduled runs (BESTBOT_SCHEDULED=1, the GitHub Actions workflow): each run is one pass (--once), started up to
+    tens of minutes late, so an alert counts as on time for 45 minutes after its check instead of 5. The workflow
+    itself keeps runs one at a time, so no lock is taken.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BOT_CONFIG = ROOT / "config" / "bot.json"
+PROFILE_FILE = ROOT / "config" / "profiles.json"
+LOCK = ROOT / "state" / "bestbot.lock"
+STOP = ROOT / "state" / "STOP"
+BACKGROUND_LOG = ROOT / "logs" / "background.log"
+LOT_US, LOT_BTC = 0.001, 0.0001         # Capital.com's minimum trade sizes (its market pages, 2026-12-07)
+NDX_PER_QQQ = 41.1                      # US Tech 100 points per QQQ dollar (HistData vs Yahoo closes, 2026-11-13)
+SPREAD_DEFAULTS = {"us100": 3.0, "bitcoin": 50.0}
+EU_CRYPTO_CAP = 2
+SCHEDULED_LATE_MIN = 45                 # scheduled runs (BESTBOT_SCHEDULED=1) start minutes late; alerts still go out
+_ORIG: dict = {}                        # bot.alerts' own functions, so repeated runs in one process never stack patches
+
+
+def _orig(A, name: str):
+    if name not in _ORIG:
+        _ORIG[name] = getattr(A, name)
+    return _ORIG[name]
+
+
+def settings(profile: str | None = None, account: float | None = None) -> dict:
+    cfg = json.loads(BOT_CONFIG.read_text())
+    name = profile or cfg.get("profile", "conservative")
+    profs = json.loads(PROFILE_FILE.read_text())["profiles"]
+    if name not in profs:
+        raise SystemExit(f"Unknown profile {name!r}. Choose one of: {', '.join(profs)} (config/bot.json).")
+    p = profs[name]
+    acct = float(account if account is not None else cfg.get("account_usd", 100))
+    return {"profile": name, "account_usd": acct, **p, "max_spread_bp": {**SPREAD_DEFAULTS, **cfg.get("max_spread_bp", {})},
+            "btc_usd": acct * p["w_btc"] * p["lev_btc"], "us100_usd": acct * (1 - p["w_btc"]) * p["lev_us"]}
+
+
+def leverage_text(usd: float, lev: float) -> str:
+    return "At 1:1, no leverage." if lev <= 1 else f"At {lev:g}:1 leverage (margin about ${usd / lev:,.2f})."
+
+
+def btc_lot_note(usd_target: float, price: float) -> str:
+    if usd_target <= 0:
+        return ""
+    lot = LOT_BTC * price
+    n = math.floor(usd_target / lot + 1e-9)
+    if n == 0:
+        return (f"That's below Capital.com's smallest bitcoin trade (0.0001 BTC, about ${lot:,.2f}): skip it at this "
+                "account size.")
+    return f"In Capital.com's minimum steps: {n * LOT_BTC:.4f} BTC (about ${n * lot:,.2f})."
+
+
+def us_lot_note(usd: float, qqq_price: float, max_spread_bp: float) -> str:
+    level = qqq_price * NDX_PER_QQQ
+    lot = LOT_US * level
+    n = math.floor(usd / lot + 1e-9)
+    if n == 0:
+        return (f"Your size (${usd:,.0f}) is below Capital.com's smallest US Tech 100 trade (0.001 contract, about "
+                f"${lot:,.2f}): skip this trade at this account size.")
+    return (f"In Capital.com's minimum steps: {n * LOT_US:.3f} US Tech 100 contract (about ${n * lot:,.2f}). Enter only "
+            f"if the spread is under about {max_spread_bp / 1e4 * level:.0f} points.")
+
+
+def patch_alerts(A, s: dict) -> None:
+    """Profile stop, leverage-aware texts with minimum-step sizes; the signal code itself is untouched."""
+    btc_message, us100_message = _orig(A, "btc_message"), _orig(A, "us100_message")
+
+    def btc_msg(prev, b, usd):
+        title, body = btc_message(prev, b, usd)
+        body = body.replace("At 1:1, no leverage.", leverage_text(usd * b["share"], s["lev_btc"]))
+        note = btc_lot_note(usd * b["share"], b["close"])
+        return title, body.replace(A.FOOT, f"{note} {A.FOOT}" if note else A.FOOT)
+
+    def us_msg(old, new, info, usd, stop_k=0.0):
+        title, body = us100_message(old, new, info, usd, stop_k)
+        lev = s["lev_us"]
+        if lev > 1:
+            body = body.replace(f"Position worth ${usd:,.0f} at 1:1.",
+                                f"Position worth ${usd:,.0f} at {lev:g}:1 leverage (margin about ${usd / lev:,.2f}).")
+        if new != 0:
+            body = body.replace(A.FOOT, f"{us_lot_note(usd, info['price'], s['max_spread_bp']['us100'])} {A.FOOT}")
+        return title, body
+
+    A.btc_message, A.us100_message = btc_msg, us_msg
+    A.us100_stop_setting = lambda: float(s["us_stop_sigma"])
+
+
+def spread_filter(A, s: dict) -> None:
+    """With --execute: no new position when the live spread is wider than the limit. Exits always go through; a US
+    Tech 100 reversal blocked by the spread still closes the old position."""
+    trade = _orig(A, "trade")
+    limits = s["max_spread_bp"]
+
+    def filtered(ex, key, name, target, usd, reason, stop_frac=None):
+        if ex is not None and target:
+            try:
+                epic = ex.cfg["epics"][key]
+                snap = ex.api.market(epic).get("snapshot") or {}
+                bid, offer = float(snap["bid"]), float(snap["offer"])
+                mid = (bid + offer) / 2
+                spread = (offer - bid) / mid * 1e4
+                adds = key == "us100" or target * usd / mid > ex.holdings(epic)[0] + 1e-12
+                if adds and spread > limits.get(key, float("inf")):
+                    print(f"  {name}: no new position: the spread is {spread:.1f} bp, above BestBot's limit of "
+                          f"{limits[key]:g} bp (the edge is too thin at that cost). Exits are never blocked.", flush=True)
+                    if key == "us100":
+                        trade(ex, key, name, 0, usd, f"{reason}; entry skipped for the spread", None)
+                    return
+            except Exception as e:                      # spread unknown: open nothing new
+                print(f"  {name}: could not read the spread ({type(e).__name__}: {e}); no new position.", flush=True)
+                if key == "us100":
+                    trade(ex, key, name, 0, usd, f"{reason}; entry skipped (spread unknown)", None)
+                return
+        trade(ex, key, name, target, usd, reason, stop_frac)
+
+    A.trade = filtered
+
+
+def stop_on_request(A) -> None:
+    """A copy running in the background stops cleanly when state/STOP appears (checked after every pass)."""
+    save = _orig(A, "save_state")
+
+    def save_then_check(st):
+        save(st)
+        if STOP.exists():
+            STOP.unlink(missing_ok=True)
+            print("Stop requested: BestBot is stopping.", flush=True)
+            raise KeyboardInterrupt
+
+    A.save_state = save_then_check
+
+
+def interactive() -> bool:
+    """True only in a real console where someone can type (not a server, a service or a redirected input)."""
+    if not sys.stdin or not sys.stdin.isatty():
+        return False
+    if sys.platform == "win32":                     # the NUL device also reports itself as a terminal on Windows
+        import ctypes
+        import msvcrt
+        try:
+            mode = ctypes.c_uint32()
+            return bool(ctypes.windll.kernel32.GetConsoleMode(msvcrt.get_osfhandle(sys.stdin.fileno()),
+                                                              ctypes.byref(mode)))
+        except (OSError, ValueError, AttributeError):
+            return False
+    return True
+
+
+def pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":                     # never os.kill on Windows: it would end the process
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)       # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return bool(ok) and code.value == 259       # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def running() -> int | None:
+    """Process id of another BestBot copy that is running signals, or None."""
+    try:
+        pid = int(json.loads(LOCK.read_text())["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return pid if pid != os.getpid() and pid_alive(pid) else None
+
+
+def acquire(mode: str) -> None:
+    other = running()
+    if other:
+        raise SystemExit(f"BestBot is already running (process {other}), probably in the background. Stop it first "
+                         "(menu 9, or 'BestBot stop'), then start this one.")
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    LOCK.write_text(json.dumps({"pid": os.getpid(), "mode": mode,
+                                "started_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}))
+
+
+def release() -> None:
+    try:
+        if int(json.loads(LOCK.read_text())["pid"]) == os.getpid():
+            LOCK.unlink()
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
+def run(argv: list[str], execute: bool = False) -> None:
+    from bot import alerts as A
+    args, profile, account = [], None, None
+    it = iter(argv)
+    for a in it:
+        if a == "--profile":
+            profile = next(it, None)
+        elif a == "--account":
+            account = float(next(it, "0"))
+        else:
+            args.append(a)
+    s = settings(profile, account)
+    if execute:
+        if not interactive():
+            raise SystemExit("Orders need a console where you can type YES; this copy runs unattended, so it only "
+                             "sends alerts. Run 'execute' from BestBot.exe on your PC instead.")
+        args.append("--execute")
+    scheduled = os.environ.get("BESTBOT_SCHEDULED") == "1"
+    if scheduled:                                   # GitHub Actions: short runs, one at a time by the workflow itself
+        import pandas as pd
+        A.LATE = pd.Timedelta(minutes=SCHEDULED_LATE_MIN)
+    else:
+        acquire("execute" if execute else "alerts")
+    STOP.unlink(missing_ok=True)                    # an old stop request must not end this run
+    try:
+        stop = " with the 1-sigma stop" if s["us_stop_sigma"] else ""
+        print(f"BestBot | profile {s['profile']}: {s['w_btc']:.0%} bitcoin at {s['lev_btc']}:1, "
+              f"{1 - s['w_btc']:.0%} US Tech 100 at {s['lev_us']}:1{stop} | account ${s['account_usd']:,.0f} | "
+              f"spread limits {s['max_spread_bp']['us100']:g} bp / {s['max_spread_bp']['bitcoin']:g} bp", flush=True)
+        if s["lev_btc"] > EU_CRYPTO_CAP:
+            print(f"Note: bitcoin at {s['lev_btc']}:1 is above the EU retail limit of {EU_CRYPTO_CAP}:1; your account may "
+                  "not allow it.", flush=True)
+        patch_alerts(A, s)
+        spread_filter(A, s)
+        stop_on_request(A)
+        A.main(["--btc-usd", f"{s['btc_usd']:.2f}", "--us100-usd", f"{s['us100_usd']:.2f}", *args])
+    except SystemExit as e:                         # the copied alerts name TradeBot.exe in their messages
+        if isinstance(e.code, str):
+            raise SystemExit(e.code.replace("TradeBot.exe", "BestBot.exe")) from None
+        raise
+    finally:
+        release()

@@ -1,0 +1,26 @@
+{
+ "strategy": "CRYPTO-TREND-COMPOSITE forward test (iteration 12 rule) + long-only 1:1 view",
+ "rules_file": "research\\user20\\01_twenty_strategies.py",
+ "rules": [
+  "#1 EMA crossover 20/50 + 200 filter",
+  "#2 ADX trend strength",
+  "#3 Donchian channel breakout",
+  "#4 Ichimoku cloud",
+  "#5 Supertrend",
+  "#7 Bollinger band squeeze",
+  "#8 Volatility expansion",
+  "#9 Breakout and retest",
+  "#10 Volume breakout"
+ ],
+ "coins": [
+  "BTC-USD",
+  "ETH-USD"
+ ],
+ "forward_start": "2026-12-07",
+ "judged": "2027-12",
+ "cost_per_side_b": 0.001,
+ "account_b_usd": 25.0,
+ "rules_sha256": "00f3dcb981f32b433c39379091ac7518e29661e726d5339a1c0ce97d74e8f6ee",
+ "tracker_sha256": "3246090d4012bf614ee6ad5481c153896d3e7a6c11389cbf6a390f774af160f4",
+ "frozen_utc": "2026-12-06T14:54:30+00:00"
+}

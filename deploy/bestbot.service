@@ -1,0 +1,17 @@
+[Unit]
+Description=BestBot trade alerts and paper data (never places orders)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=@DIR@/bestbot.env
+ExecStart=@DIR@/.venv/bin/python bestbot.py alerts
+StandardInput=null
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

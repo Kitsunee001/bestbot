@@ -1,0 +1,253 @@
+"""BestBot: bitcoin trend + US Tech 100 intraday momentum, sized by the leverage profile you choose.
+
+Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, run `BestBot <command> [options]`:
+
+  alerts     live trade signals with your profile's position sizes (keep it running; Ctrl+C stops it)
+  execute    the same, plus orders on your Capital.com account that you confirm one by one (needs a console)
+  paper      paper results of every profile since 2026-12-07 (saves the latest minute bars first)
+  report     the backtest report: leverage, optimization, risk (BACKTEST_REPORT.md)
+  settings   your profile, account size and position sizes
+  capital    Capital.com connection status (reads only, never orders)
+  background run the live signals in the background on this PC (alerts only; survives closing the window)
+  status     is the background copy running? Its latest log lines
+  stop       stop the background copy cleanly
+  check      self-test: the libraries load inside this build
+  backtest   re-run the backtest (from the source folder, which has the minute data)
+
+Options for alerts and execute: --profile conservative|balanced|aggressive|reference_1x, --account 100, --once,
+--quiet. Settings live in config/bot.json (profile, account) and config/capital.json (Capital.com limits).
+
+Nothing places a real-money order without your typed YES and the three live switches. Both strategies are
+unvalidated; their paper tests started on 2026-12-07. This is research, not investment advice.
+"""
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+import warnings
+from pathlib import Path
+
+MENU = [
+    ("1", "Live trade signals with your profile (keep the window open)", "alerts", []),
+    ("2", "Live signals + orders on Capital.com (you confirm every order)", "execute", []),
+    ("3", "Paper results of every profile since 2026-12-07", "paper", []),
+    ("4", "Backtest report: leverage, optimization, risk", "report", []),
+    ("5", "Settings: profile, account and position sizes", "settings", []),
+    ("6", "Capital.com connection status (reads only)", "capital", ["--status"]),
+    ("7", "Host on this PC: run the signals in the background (alerts only)", "background", []),
+    ("8", "Background copy: status and latest log", "status", []),
+    ("9", "Background copy: stop", "stop", []),
+]
+LIVE_PHRASE = "I UNDERSTAND THE RISK"
+
+
+def _for_the_packager():
+    """Never called: names the modules so the packager bundles them and the libraries they use."""
+    import bestbot_core.backtest, bestbot_core.engines, bestbot_core.live, bestbot_core.paper  # noqa: F401
+    import bestbot_core.portfolio, bot.alerts, bot.capital_com, bot.variant_paper  # noqa: F401
+
+
+def live_flag(args: list[str]) -> list[str]:
+    """With "mode": "live" in config/capital.json, the --i-understand-live-risk switch is typed each time."""
+    import json
+    p = Path("config") / "capital.json"
+    if "--i-understand-live-risk" in args or not p.exists() or json.loads(p.read_text()).get("mode") != "live":
+        return args
+    if not sys.stdin or not sys.stdin.isatty():
+        return args
+    print('config/capital.json is set to "mode": "live" (REAL MONEY).')
+    typed = input(f"Type {LIVE_PHRASE} to switch on real-money mode for this session (anything else cancels): ")
+    return args + ["--i-understand-live-risk"] if typed.strip() == LIVE_PHRASE else args
+
+
+def cmd_settings(args):
+    from bestbot_core import live
+    s = live.settings()
+    stop = "1-sigma stop" if s["us_stop_sigma"] else "no stop"
+    print(f"Profile: {s['profile']}  |  account ${s['account_usd']:,.2f}  (change them in config/bot.json)")
+    print(f"  Bitcoin: {s['w_btc']:.0%} of the account at {s['lev_btc']}:1 -> positions up to ${s['btc_usd']:,.2f}"
+          f" (margin up to ${s['btc_usd'] / s['lev_btc']:,.2f})")
+    print(f"  US Tech 100: {1 - s['w_btc']:.0%} at {s['lev_us']}:1, {stop} -> positions of ${s['us100_usd']:,.2f}"
+          f" (margin ${s['us100_usd'] / s['lev_us']:,.2f})")
+    print("  Capital.com orders are also capped by max_order_usd / max_total_usd in config/capital.json.")
+
+
+def cmd_report(args):
+    p = Path("BACKTEST_REPORT.md")
+    print(p.read_text(encoding="utf-8") if p.exists() else "No report yet: run 'backtest' from the source folder.")
+
+
+def cmd_paper(args):
+    from bestbot_core import live, paper
+    out = paper.compute(live.settings()["account_usd"], refresh="--offline" not in args)
+    paper.show(out)
+
+
+def cmd_background(args):
+    """Start `alerts` as a detached process with its output in logs/background.log; this command returns at once."""
+    import subprocess
+    import time
+    from datetime import datetime, timezone
+    from bestbot_core import live
+    other = live.running()
+    if other:
+        print(f"BestBot is already running in the background (process {other}).")
+        return
+    cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
+    log = live.BACKGROUND_LOG
+    log.parent.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    kw = {"creationflags": 0x00000008 | 0x08000000} if sys.platform == "win32" else {"start_new_session": True}
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(f"\n==== started {datetime.now(timezone.utc).isoformat(timespec='seconds')} UTC\n")
+        f.flush()
+        subprocess.Popen(cmd + ["alerts", *args], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         cwd=str(live.ROOT), env=env, close_fds=True, **kw)
+    for _ in range(60):
+        time.sleep(1)
+        pid = live.running()
+        if pid:
+            print(f"BestBot is running in the background (process {pid}). It sends the alerts as Windows "
+                  "notifications (and to your phone if QTR_WEBHOOK_URL is set), saves the paper data, and never "
+                  "places orders. 'BestBot status' shows its log; 'BestBot stop' stops it.")
+            return
+    print(f"It didn't start: see {log}.")
+
+
+def cmd_status(args):
+    from bestbot_core import live
+    pid = live.running()
+    print(f"BestBot is running in the background (process {pid})." if pid else "BestBot is not running in the background.")
+    log = live.BACKGROUND_LOG
+    if log.exists():
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]
+        print(f"Latest lines of {log.name}:")
+        for line in lines:
+            print("  " + line)
+
+
+def cmd_stop(args):
+    import time
+    from bestbot_core import live
+    pid = live.running()
+    if not pid:
+        print("BestBot is not running in the background.")
+        return
+    live.STOP.parent.mkdir(parents=True, exist_ok=True)
+    live.STOP.write_text("stop")
+    print("Asked BestBot to stop; it finishes its current pass first (up to about a minute)...")
+    for _ in range(120):
+        time.sleep(1)
+        if not live.running():
+            print("Stopped.")
+            return
+    print("It hasn't stopped yet. Wait a minute, then check with 'BestBot status'.")
+
+
+def run(cmd: str, args: list[str]) -> int:
+    try:
+        if cmd == "alerts":
+            from bestbot_core import live
+            live.run(args)
+        elif cmd == "execute":
+            from bestbot_core import live
+            live.run(live_flag(args), execute=True)
+        elif cmd == "paper":
+            cmd_paper(args)
+        elif cmd == "report":
+            cmd_report(args)
+        elif cmd == "settings":
+            cmd_settings(args)
+        elif cmd == "capital":
+            importlib.import_module("bot.capital_com").main(live_flag(args or ["--status"]))
+        elif cmd == "background":
+            cmd_background(args)
+        elif cmd == "status":
+            cmd_status(args)
+        elif cmd == "stop":
+            cmd_stop(args)
+        elif cmd == "backtest":
+            importlib.import_module("bestbot_core.backtest").main()
+        return 0
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code)
+        return e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    except KeyboardInterrupt:
+        print("Stopped.")
+        return 0
+    except Exception as e:
+        print(f"Stopped: {type(e).__name__}: {e}")
+        return 1
+
+
+def check() -> int:
+    ok = True
+    for name in ("numpy", "pandas", "scipy", "yaml", "requests", "yfinance", "curl_cffi.requests"):
+        try:
+            m = importlib.import_module(name)
+            print(f"  OK    {name} {getattr(m, '__version__', '')}")
+        except Exception as e:
+            ok = False
+            print(f"  FAIL  {name}: {type(e).__name__}: {e}")
+    try:
+        from bestbot_core import live
+        s = live.settings()
+        print(f"  OK    settings: profile {s['profile']}, account ${s['account_usd']:,.0f}")
+    except Exception as e:
+        ok = False
+        print(f"  FAIL  settings: {type(e).__name__}: {e}")
+    print("All checks passed." if ok else "Some checks failed.")
+    return 0 if ok else 1
+
+
+def menu() -> int:
+    while True:
+        print("\n" + "=" * 78)
+        print(" BestBot: bitcoin trend + US Tech 100 intraday momentum, sized by your leverage profile.")
+        print(" It never places a real-money order without your typed YES. Research, not investment advice.")
+        print("=" * 78)
+        for key, label, *_ in MENU:
+            print(f"  {key}  {label}")
+        print("  0  Exit")
+        try:
+            choice = input("Choose a number and press Enter: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        if choice == "0":
+            return 0
+        item = next((m for m in MENU if m[0] == choice), None)
+        if item is None:
+            print("Not a menu number.")
+            continue
+        run(item[2], list(item[3]))
+        try:
+            input("\nPress Enter to return to the menu.")
+        except (EOFError, KeyboardInterrupt):
+            return 0
+
+
+COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop"}
+
+
+def main(argv=None) -> int:
+    warnings.simplefilter("ignore")
+    if getattr(sys, "frozen", False):
+        os.chdir(Path(sys.executable).resolve().parent)
+    else:
+        os.chdir(Path(__file__).resolve().parent)
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        return menu()
+    if argv[0] == "check":
+        return check()
+    if argv[0] not in COMMANDS:
+        print(__doc__)
+        return 0 if argv[0] in ("-h", "--help", "help") else 2
+    return run(argv[0], argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+dist/
+build/
+data/processed/
+state/bestbot.lock
+state/STOP
+logs/background.log
+.venv/
+bestbot.env

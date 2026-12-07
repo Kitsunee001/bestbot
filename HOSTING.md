@@ -1,0 +1,109 @@
+# Hosting BestBot for free
+
+*The hosted copy sends the live trade signals to your phone and keeps the paper test's data complete. **It never
+places orders:** nobody is there to type YES, and BestBot refuses to trade without a console. To trade real money,
+use `BestBot.exe` on your PC (menu 2). This is research, not investment advice.*
+
+**Which option?**
+- **Option A, your own PC:** free, no sign-up, no card. It needs your PC on during US hours.
+- **Option B, a free cloud server:** runs 24/7, but the providers ask for a card to check your identity.
+
+## Step 0: phone alerts (for every option)
+1. In Discord, create a private server: the **+** button → *Create My Own* → *For me and my friends*.
+2. Open the channel's settings (the gear icon), then *Integrations* → *Webhooks* → *New Webhook* → *Copy Webhook URL*.
+3. **Keep that URL secret:** anyone who has it can post in your channel.
+   - On your PC, save it as a user environment variable named `QTR_WEBHOOK_URL`: search Windows for *environment variables* → *Edit environment variables for your account* → *New*.
+   - On a server, paste it into `bestbot.env` (step B4).
+
+## Option A: your own PC
+**When it's enough:** your PC is on during US trading hours (16:00–22:00 Paris time), and once a day after 01:10 Paris time for bitcoin. After a restart it catches up and tells you the current target.
+
+**To start it automatically when you log on:**
+1. Press **Windows + R**, type `shell:startup` and press Enter. A folder opens.
+2. Right-click inside it → *New* → *Shortcut* → *Browse*. Pick `BestBot\dist\BestBot\BestBot.exe`, then *Next* → *Finish*.
+3. Right-click the new shortcut → *Properties*. In *Target*, add a space and `background` after the closing quote, so it reads `"...\BestBot.exe" background`. Click *OK*. It then runs without a window; `BestBot.exe status` shows its log and `BestBot.exe stop` stops it.
+4. To stop it starting, delete the shortcut.
+
+**Keep the PC awake during US hours:** in *Settings → System → Power*, set sleep to *Never* when plugged in.
+
+## Option B: a free cloud server (24/7)
+Two providers have an always-free server big enough for BestBot. Both ask for a credit or debit card to confirm your identity. Neither should charge you while you stay within the free resources. If you can't use a card, use option A.
+
+| | Google Cloud (recommended) | Oracle Cloud |
+|---|---|---|
+| Free server | one e2-micro (shared CPU, 1 GB memory) in `us-west1`, `us-central1` or `us-east1`; the free tier doesn't charge for its external IP | Always Free VMs (AMD micro, or Arm Ampere A1) |
+| Card | needed for the billing account | needed to verify you; a small temporary hold may appear |
+| Catch | create only this one e2-micro, with a standard disk of 30 GB or less | Oracle may reclaim an Always Free server whose CPU stays under 20% for a week, and BestBot uses very little |
+
+### B1. Create the server
+**Google Cloud:**
+1. Go to `console.cloud.google.com`, sign in with a Google account and create a project.
+2. Set up billing with your card. Compute Engine needs it, even on the free tier.
+3. Go to *Compute Engine → VM instances → Create instance*:
+   - region `us-central1` (or `us-west1` / `us-east1`) and machine type **e2-micro**;
+   - boot disk **Ubuntu 24.04 LTS**, type *Standard persistent disk*, 30 GB or less.
+
+   Then click *Create*.
+4. Click **SSH** next to the new server. A terminal opens in your browser, and everything below runs in it.
+5. A few days later, check *Billing* to confirm the cost is $0.00.
+
+**Oracle Cloud instead:**
+1. Sign up at `cloud.oracle.com`.
+2. Go to *Compute → Instances → Create instance*:
+   - image **Ubuntu 24.04**;
+   - an *Always Free* shape (VM.Standard.E2.1.Micro or Ampere A1);
+   - download the SSH private key.
+3. Connect from PowerShell on your PC: `ssh -i <path to key> ubuntu@<public IP>`.
+
+### B2. Copy BestBot to the server
+The ready-made file is `BestBot\dist\BestBot-server.zip`: the bot without the Windows exe.
+- **Google:** in the SSH window, click *Upload file* (the button at the top) and choose the zip.
+- **Oracle:** from PowerShell on your PC, run `scp -i <path to key> "<path to>\BestBot-server.zip" ubuntu@<public IP>:~`.
+
+Then, on the server:
+```bash
+sudo apt-get install -y unzip
+unzip BestBot-server.zip -d BestBot
+cd BestBot
+```
+
+### B3. Install and start it
+```bash
+bash deploy/install_linux.sh
+```
+The script:
+- installs Python and the libraries;
+- adds swap memory on 1 GB servers;
+- sets up two services, the live alerts and a daily paper run, and starts them;
+- runs the self-test.
+
+BestBot then restarts by itself after a crash or a reboot.
+
+### B4. Turn on phone alerts
+```bash
+nano bestbot.env
+```
+Paste your webhook URL after `QTR_WEBHOOK_URL=`, then save with **Ctrl+O**, **Enter**, **Ctrl+X**. Restart the alerts:
+```bash
+sudo systemctl restart bestbot
+```
+
+### B5. Everyday commands (run them inside the BestBot folder)
+| What | Command |
+|---|---|
+| Watch the live log (Ctrl+C to leave) | `journalctl -u bestbot -f` |
+| Paper results of every profile | `.venv/bin/python bestbot.py paper` |
+| Your profile and position sizes | `.venv/bin/python bestbot.py settings` |
+| Change the profile or account size | `nano config/bot.json`, then `sudo systemctl restart bestbot` |
+| Stop it / start it | `sudo systemctl stop bestbot` / `sudo systemctl start bestbot` |
+| Security updates (monthly) | `sudo apt-get update && sudo apt-get upgrade -y` |
+
+## Keep it safe
+- **Never put your Capital.com API key on the server.** The hosted copy doesn't trade, so it doesn't need one.
+- **Only you should hold the SSH key and the cloud account.**
+- **Use one copy for paper results:** the server or your PC. Each keeps its own saved minute data.
+
+Provider terms change, so check them when you sign up:
+- [Google Cloud free tier](https://cloud.google.com/free/docs/compute-getting-started)
+- [Oracle Always Free resources](https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm)
+- [Oracle Free Tier FAQ](https://www.oracle.com/lt/cloud/free/faq/)
