@@ -5,6 +5,10 @@
 # authored by an account with write access to this repository: the owner's GitHub no-reply address
 # (id+login@users.noreply.github.com). Until 2026-12-07 the commits used another person's old-style no-reply address,
 # and no scheduled run ever started.
+# ON-TIME RUNS (2026-12-07): GitHub's schedule can start runs late or not at all, so an outside timer (cron-job.org)
+# also starts this workflow at each slot through the API (workflow_dispatch, trigger "check", or "paper" after the
+# close). HOSTING.md has the setup. The schedule below stays as a backup: runs go one at a time, and the alert state
+# committed by each run stops a second run from repeating an alert.
 name: BestBot
 
 on:
@@ -23,6 +27,10 @@ on:
         description: "Test: replay a past day's alerts to Discord (YYYY-MM-DD; leave empty for a normal run)"
         type: string
         default: ""
+      trigger:
+        description: "Who started the run: check = the outside timer (signals only), paper = after the close (signals + paper results), manual = by hand (default)"
+        type: string
+        default: "manual"
 
 permissions:
   contents: write
@@ -70,7 +78,7 @@ jobs:
         run: python bestbot.py alerts --once
 
       - name: Paper results
-        if: github.event.schedule == '30 21 * * 1-5' || (github.event_name == 'workflow_dispatch' && !inputs.test_alert && inputs.replay_day == '')
+        if: github.event.schedule == '30 21 * * 1-5' || (github.event_name == 'workflow_dispatch' && !inputs.test_alert && inputs.replay_day == '' && inputs.trigger != 'check')
         run: python bestbot.py paper
 
       - name: Keep the state

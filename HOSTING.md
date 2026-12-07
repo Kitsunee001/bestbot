@@ -26,6 +26,43 @@ BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.
 
 **Delays:** GitHub often starts scheduled runs 3–10 minutes late, sometimes much later. Each alert says which check it belongs to, so you can see how late it is.
 
+### On-time runs with an outside timer (cron-job.org, free)
+GitHub's own schedule can start runs late or skip them. A free timer can start the same workflow at each slot instead. You create the token and the timer yourself. Never paste the token into a chat or a file.
+
+**1. Make a token that can only start this workflow.**
+- On github.com, open your profile picture → *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*.
+- **Name:** `bestbot timer`.
+- **Expiration:** 1 year. Set yourself a reminder to renew it.
+- **Repository access:** *Only select repositories* → `bestbot`.
+- **Permissions:** under *Repository permissions*, set **Actions** to **Read and write**. Leave the rest as it is; *Metadata: read-only* is added automatically.
+- Click *Generate token* and copy it. GitHub shows it only once.
+
+**2. Create three jobs on cron-job.org** (sign up free, then *Create cronjob*). Set every job's time zone to **UTC**.
+
+| Job title | When (UTC) | Request body |
+|---|---|---|
+| BestBot checks | minutes 5, 35 and 47 of hours 13–20, Monday–Friday | `{"ref":"main","inputs":{"trigger":"check"}}` |
+| BestBot after the close | 21:30, Monday–Friday | `{"ref":"main","inputs":{"trigger":"paper"}}` |
+| BestBot bitcoin | 00:25, every day | `{"ref":"main","inputs":{"trigger":"check"}}` |
+
+For every job:
+- **URL:** `https://api.github.com/repos/Kitsunee001/bestbot/actions/workflows/bestbot.yml/dispatches`
+- **Schedule:** *Custom*, with the times above.
+- **Advanced → Request method:** `POST`.
+- **Advanced → Headers:**
+  - `Accept: application/vnd.github+json`
+  - `Authorization: Bearer YOUR_TOKEN` (replace YOUR_TOKEN with your token)
+  - `X-GitHub-Api-Version: 2022-11-28`
+  - `Content-Type: application/json`
+- **Advanced → Request body:** the body from the table.
+
+**3. Test one job** with *Test run*. GitHub answers **204** when it accepts. A new run then appears in the *Actions* tab within seconds, marked *workflow_dispatch*.
+
+**Notes:**
+- **Why :47:** those runs cover the close reminder: 15:47 New York is 20:47 UTC in winter and 19:47 in summer. At the other hours they're one more check, and they send nothing that was already sent.
+- **Duplicates:** GitHub's own schedule stays on as a backup. Runs go one at a time, and each run's saved alert state stops a later run from repeating an alert.
+- **If the token leaks:** it can only start runs of this one repository and read their logs. The hosted copy never places orders. Delete the token in GitHub's settings to stop the timer.
+
 **Phone alerts:** in the repository on github.com, open *Settings → Secrets and variables → Actions → New repository secret*. Name it `QTR_WEBHOOK_URL` and paste your Discord webhook URL as the value.
 
 **See what it did:**
@@ -37,7 +74,7 @@ BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.
 
 **Stop it:** *Actions → BestBot → … → Disable workflow*.
 
-**Cost:** about 450 runs a month at 1–2 minutes each, within the 2,000 free minutes a private repository gets on GitHub's Free plan.
+**Cost:** each run bills about 1 minute. The outside timer makes about 560 runs a month; GitHub's own schedule, as a backup, up to about 450 more. Both together stay within the 2,000 free minutes a private repository gets on GitHub's Free plan.
 
 **Updating the code from your PC:** in the BestBot folder, run `git pull`, make the change, commit, then `git push`.
 
