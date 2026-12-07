@@ -27,7 +27,7 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "BestBot"
 STATE, LOG = HOME / "pc_timer.json", HOME / "pc_timer.log"
-REPO, WORKFLOW = "Kitsunee001/bestbot", "bestbot.yml"
+REPO, WORKFLOW = "Kitsunee001/bestbot", "hosted.yml"
 LATE = timedelta(minutes=25)
 GH = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
 

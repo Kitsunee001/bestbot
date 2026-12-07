@@ -16,7 +16,7 @@ use `BestBot.exe` on your PC (menu 2). This is research, not investment advice.*
    - On a server, paste it into `bestbot.env` (step B4).
 
 ## Option C: GitHub Actions (no card, set up 2026-12-07)
-BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.github/workflows/bestbot.yml` runs it on a schedule. Each run does one pass of the live signals, then saves the state, the minute bars and the logs back to the repository.
+BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.github/workflows/hosted.yml` runs it on a schedule. Each run does one pass of the live signals, then saves the state, the minute bars and the logs back to the repository.
 
 **When it runs (New York time):**
 - every 30 minutes from 10:00 to 15:30 on weekdays, for the US Tech 100 checks;
@@ -67,7 +67,7 @@ GitHub's own schedule can start runs late or skip them. A free timer can start t
 | BestBot bitcoin | 00:25, every day | `{"ref":"main","inputs":{"trigger":"check"}}` |
 
 For every job:
-- **URL:** `https://api.github.com/repos/Kitsunee001/bestbot/actions/workflows/bestbot.yml/dispatches`
+- **URL:** `https://api.github.com/repos/Kitsunee001/bestbot/actions/workflows/hosted.yml/dispatches`
 - **Schedule:** *Custom*, with the times above.
 - **Advanced → Request method:** `POST`.
 - **Advanced → Headers:**
