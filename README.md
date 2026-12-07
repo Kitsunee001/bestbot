@@ -47,8 +47,9 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | 7–9 | Run the signals in the background on this PC; check on that copy; stop it |
 | 10 | Performance by market (US Tech 100, bitcoin): win rate, profit factor, average R:R, maximum drawdown, net P/L, and the execution quality of BestBot's orders |
 | 11 | Bitcoin at 1:1 vs 2:1 on paper since 2026-12-07, with Capital.com's overnight fee. Paper only: your live settings don't change. |
+| 12 | Paper test since 2026-12-07: 60% volatility-managed index basket + 40% bitcoin trend, both at 1:1. Paper only. |
 
-**Commands, for shortcuts and servers:** `BestBot.exe alerts | execute | paper | report | settings | capital | performance | leverage | check`. From the source folder, `python bestbot.py <command>` does the same, and `python bestbot.py backtest` re-runs the backtest.
+**Commands, for shortcuts and servers:** `BestBot.exe alerts | execute | paper | report | settings | capital | performance | leverage | mix | check`. From the source folder, `python bestbot.py <command>` does the same, and `python bestbot.py backtest` re-runs the backtest.
 
 ## Bitcoin 1:1 vs 2:1 on paper (menu 11)
 **Live since 2026-12-07 (your decision):** balanced with bitcoin at 1:1, set by `"btc_leverage": 1` in `config\bot.json`. The US Tech 100 part is unchanged. Menu 11 (`BestBot.exe leverage`) keeps two paper copies of the balanced profile side by side, from 2026-12-07:
@@ -76,6 +77,30 @@ Both use the same margin, because Capital.com takes the full value at 1:1 and ha
 - Check the deal ticket's overnight fee before relying on it.
 
 **Going back to 2:1:** delete the `btc_leverage` line from `config\bot.json`. Do it in the exe folder too, because the exe keeps its own copy. The leverage is your decision; BestBot never changes it.
+
+## Paper: index basket + bitcoin trend (menu 12)
+Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market research: 60% volatility-managed index basket + 40% bitcoin trend, both at 1:1.
+- **Source:** quant-trend-research iteration 29, `MULTI_MARKET_REPORT.md`.
+- **Backtest, 2010–26:** Sharpe 1.34, +16.5% a year, worst drop −21%.
+- **2023–26 alone:** +16.5% a year, worst drop −11%.
+- **Caution:** the mix was chosen after seeing those results, so the forward paper record is the real test.
+
+**Paper only.** Nothing is traded, and your live settings don't change.
+
+**The frozen rules (2026-12-07):**
+- **Index sleeve, 60%:** the 8 index CFDs (US500, US100, US2000, US30, J225, DE40, UK100, EU50). Each is held long at min(1, 15% ÷ its 20-day volatility) ÷ 8, decided at that index's close.
+- **Bitcoin sleeve, 40%:** BestBot's bitcoin trend at 1:1.
+- **Rebalancing:** both sleeves are reset to 60/40 on the first day of each month.
+- **Costs:** Capital.com's spreads.
+- **Fingerprint:** the rule code's fingerprint is saved on the first run, and every run says if it changed.
+
+**Data:** Yahoo daily closes. These are price indices (except the DAX), so the paper result misses the dividends a long index CFD receives. It's on the conservative side.
+
+**Reviews:** 2027-06-07 and 2027-12-07. The mix stays a candidate if its paper return is positive and its worst drop is no deeper than −25%.
+
+**To trade it for real (not now):**
+- **Account size:** about $2,000+, so that all 8 index CFDs reach Capital.com's minimum sizes. The menu shows the positions for a $2,500 account.
+- **Leverage setting:** Capital.com's leverage for indices must be 1:1 for the no-fee rule. That would also hold BestBot's US Tech 100 trades in that account to 1:1.
 
 ## Settings
 - **`config\bot.json`:**
