@@ -44,7 +44,8 @@ def test_orders_need_a_console(monkeypatch):
         live.run([], execute=True)
 
 
-def test_paper_results_start_flat():
+def test_paper_results_start_flat(tmp_path, monkeypatch):
+    monkeypatch.setattr(paper, "LOG", tmp_path / "runs.jsonl")            # keep the real paper log untouched
     out = paper.compute(100.0, refresh=False, now=pd.Timestamp("2026-12-07 08:00", tz="America/New_York"))
     assert set(out["profiles"]) == set(paper.profiles())
     for s in out["profiles"].values():
@@ -138,3 +139,14 @@ def test_scheduled_runs_take_no_lock_and_allow_late_alerts(monkeypatch, tmp_path
     finally:
         for k, v in orig.items():
             setattr(A, k, v)
+
+
+def test_rebuild_keeps_the_exe_settings(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("bestbot_build", ROOT / "tools" / "build_exe.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "capital.json").write_text('{"mode": "live"}')
+    got = build.read_settings(tmp_path)
+    assert got == {"config/capital.json": b'{"mode": "live"}'}

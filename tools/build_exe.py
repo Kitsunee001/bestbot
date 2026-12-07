@@ -40,8 +40,16 @@ def keep_saved_sessions(src: Path, dst: Path) -> list:
     return [f.stem for f in new]
 
 
+SETTINGS = ["config/capital.json", "config/bot.json"]      # the exe's own settings survive a rebuild
+
+
+def read_settings(app: Path) -> dict:
+    return {rel: (app / rel).read_bytes() for rel in SETTINGS if (app / rel).exists()}
+
+
 def main():
     import PyInstaller.__main__
+    settings = read_settings(APP) if APP.exists() else {}
     if APP.exists():
         kept = keep_saved_sessions(APP / "data" / "raw" / "forward" / "qqq_1m", ROOT / "data" / "raw" / "forward" / "qqq_1m")
         if kept:
@@ -66,6 +74,10 @@ def main():
     for d in DOCS:
         if (ROOT / d).exists():
             shutil.copy2(ROOT / d, APP / d)
+    for rel, data in settings.items():                    # put back your own settings (mode, market codes, profile)
+        (APP / rel).write_bytes(data)
+    if settings:
+        print(f"Kept your settings: {', '.join(settings)}")
     size = sum(f.stat().st_size for f in APP.rglob("*") if f.is_file()) / 1e6
     print(f"\nBuilt {APP / 'BestBot.exe'} ({size:,.0f} MB folder)")
 
