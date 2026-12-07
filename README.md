@@ -23,7 +23,7 @@ dates and each strategy's leverage curve.
 
 **Before you choose:**
 - **EU retail caps:** retail accounts in the EU allow at most 2:1 on crypto, so the aggressive profile isn't available there.
-- **Overnight fees:** bitcoin above 1:1 pays them every night.
+- **Overnight fees:** bitcoin above 1:1 pays them every night. Capital.com's published rate is 0.06164% of the position a night, about 22.5% a year (read 2026-12-07). That is well above the backtest's T-bill + 4% assumption, which these figures use. At the published rate, bitcoin at 2:1 made less than at 1:1 in 2023–26 (+18.2% vs +19.9% a year), with more than twice the worst drop (−46% vs −21%). Menu 11 compares the two on paper.
 
 ## Use it
 Double-click **`dist\BestBot\BestBot.exe`** for the menu:
@@ -38,8 +38,34 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | 6 | Capital.com connection status: positions with their worst-case losses, and today's result against the daily loss limit (reads only) |
 | 7–9 | Run the signals in the background on this PC; check on that copy; stop it |
 | 10 | Performance by market (US Tech 100, bitcoin): win rate, profit factor, average R:R, maximum drawdown, net P/L, and the execution quality of BestBot's orders |
+| 11 | Bitcoin at 1:1 vs 2:1 on paper since 2026-12-07, with Capital.com's overnight fee. Paper only: your live settings don't change. |
 
-**Commands, for shortcuts and servers:** `BestBot.exe alerts | execute | paper | report | settings | capital | performance | check`. From the source folder, `python bestbot.py <command>` does the same, and `python bestbot.py backtest` re-runs the backtest.
+**Commands, for shortcuts and servers:** `BestBot.exe alerts | execute | paper | report | settings | capital | performance | leverage | check`. From the source folder, `python bestbot.py <command>` does the same, and `python bestbot.py backtest` re-runs the backtest.
+
+## Bitcoin 1:1 vs 2:1 on paper (menu 11)
+The live configuration stays at balanced, with bitcoin at 2:1. Menu 11 (`BestBot.exe leverage`) runs two paper copies of the balanced profile side by side, from 2026-12-07:
+- the profile as it runs, with bitcoin at 2:1;
+- the same with bitcoin at 1:1.
+
+Both use Capital.com's published costs: 7.2 bp a side on bitcoin trades, and 0.06164% a night on leveraged bitcoin, none at 1:1.
+
+**What it shows, for each copy:**
+- net return after costs and the worst drop;
+- overnight fees and trading costs in dollars;
+- bitcoin exposure and the margin used;
+- each bitcoin trade's result and how much it gave back from its best point;
+- position sizes in 0.0001 BTC steps.
+
+Both use the same margin, because Capital.com takes the full value at 1:1 and half at 2:1. 2:1 doubles the exposure and pays the fee on it.
+
+**Your real overnight charges:** menu 10 now lists them on their own, and menu 11 sets them next to the 2:1 paper fees.
+
+**Decision rule** (frozen 2026-12-07, reviewed 2027-06-07 and 2027-12-07): 1:1 is preferred unless 2:1's extra return is larger than its extra worst drop.
+
+**Switching live:**
+- Switching is your decision; BestBot never makes it.
+- The fee exemption needs Capital.com's leverage setting for cryptocurrencies at 1:1. You change it yourself: the bot never changes account settings, and menu 6 warns when it isn't 1:1.
+- Check the deal ticket's overnight fee before relying on it.
 
 ## Settings
 - **`config\bot.json`:**

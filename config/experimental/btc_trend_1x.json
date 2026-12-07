@@ -1,0 +1,18 @@
+{
+ "frozen": "2026-12-07",
+ "review": [
+  "2027-06-07",
+  "2027-12-07"
+ ],
+ "mode": "paper only - never read by BestBot",
+ "source": "quant-trend-research iteration 28 (CFD_RESEARCH_REPORT.md)",
+ "costs": "qtr/cfd.py Capital.com model",
+ "strategy": "bitcoin trend version B (share of 9 trend rules long), unchanged rules",
+ "leverage": 1.0,
+ "instead_of": "balanced profile 2:1",
+ "evidence_2023_26": {
+  "1:1": "+19.9%/yr, worst -21%",
+  "2:1": "+18.2%/yr, worst -46%"
+ },
+ "judge": "forward 1:1 vs 2:1 after the real overnight fee; adopt 1:1 only if 2:1 does not beat it by more than its extra drawdown"
+}

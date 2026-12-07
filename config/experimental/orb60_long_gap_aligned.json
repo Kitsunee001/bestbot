@@ -1,0 +1,20 @@
+{
+ "frozen": "2026-12-07",
+ "review": [
+  "2027-06-07",
+  "2027-12-07"
+ ],
+ "mode": "paper only - never read by BestBot",
+ "source": "quant-trend-research iteration 28 (CFD_RESEARCH_REPORT.md)",
+ "costs": "qtr/cfd.py Capital.com model",
+ "strategy": "US Tech 100: buy-stop at the high of the first 60 minutes, long only, only on gap-up days, stop at the range middle, exit 16:00",
+ "verdict": "PROMISING (iteration 28)",
+ "evidence": {
+  "train": 0.69,
+  "validation": 1.3,
+  "out_of_sample": 0.12,
+  "pbo": 0.02,
+  "costs_x2": 0.36,
+  "sp500_oos": 0.4
+ }
+}

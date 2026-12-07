@@ -69,7 +69,8 @@ def compute(account_usd: float, refresh: bool = True, now: pd.Timestamp | None =
         eq = (1 + r).cumprod()
         out["profiles"][name] = {**p, "days": int(len(r)), "return": float(eq.iloc[-1] - 1) if len(r) else 0.0,
                                  "value_usd": account_usd * (float(eq.iloc[-1]) if len(r) else 1.0),
-                                 "max_drawdown": float((eq / eq.cummax() - 1).min()) if len(r) else 0.0}
+                                 "max_drawdown": float((eq / eq.cummax().clip(lower=1.0) - 1).clip(upper=0.0).min())
+                                 if len(r) else 0.0}          # from the starting value (1.0), not the first close
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with open(LOG, "a") as f:
         f.write(json.dumps(out, default=float) + "\n")

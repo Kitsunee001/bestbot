@@ -1,0 +1,17 @@
+# Experimental configurations: paper only (iteration 28, 2026-12-07)
+
+BestBot's live signals and orders never read these files. They don't change the live configuration (`config/bot.json`,
+`config/capital.json`) or any frozen paper test, and nothing here places orders. `btc_trend_1x.json` now runs on paper:
+`BestBot leverage` (menu 11) compares it with the 2:1 balanced profile. Its rules are coded in
+`bestbot_core/btc_leverage.py`. Each file freezes one
+candidate from the CFD small-account research campaign, so it can be paper-tested before anyone decides anything.
+The full evidence is in `quant-trend-research/CFD_RESEARCH_REPORT.md`.
+
+| File | Candidate | Why it's here | Status |
+|---|---|---|---|
+| `btc_trend_1x.json` | Bitcoin trend version B at 1:1 instead of 2:1 | Capital.com's overnight fee on leveraged crypto (0.062% a night, about 22.5% a year) made 2:1 worse than 1:1 in 2023-26. Unleveraged positions pay no overnight fee. | candidate for a configuration change; paper first |
+| `portfolio_btc1x_us100.json` | 60% bitcoin trend at 1:1 + US Tech 100 brackets at 0.5-1% risk per trade | The most robust configuration for every account size tested ($20-$1,000) | candidate; paper first |
+| `us100_brackets_gap_filter.json` | US Tech 100 brackets, only when the opening gap points the trade's way (top 30% of training) | Smaller drawdowns out of sample, with 65% fewer trades; Sharpe not higher | paper only |
+| `orb60_long_gap_aligned.json` | New: a 60-minute opening-range breakout, long only, gap up | The most robust new strategy (PBO 0.02, survives double costs, positive on the S&P 500), but weak out of sample (Sharpe 0.12) | paper only |
+
+Review date for all: 2027-06-07 (6 months of forward data), then 2027-12-07.

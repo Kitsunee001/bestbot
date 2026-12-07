@@ -14,6 +14,8 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   replay     test: run a past day's saved data through the live alert code (--day YYYY-MM-DD, --send for Discord)
   performance  your trades by market: win rate, profit factor, average R:R, drawdown, net P/L, execution quality
              (reads Capital.com's history; --offline skips it)
+  leverage   paper comparison of bitcoin at 1:1 vs 2:1 since 2026-12-07, with Capital.com's overnight fee
+             (paper only; your live settings don't change)
   check      self-test: the libraries load inside this build
   backtest   re-run the backtest (from the source folder, which has the minute data)
 
@@ -42,6 +44,7 @@ MENU = [
     ("8", "Background copy: status and latest log", "status", []),
     ("9", "Background copy: stop", "stop", []),
     ("10", "Performance by market: win rate, profit factor, R:R, drawdown, P/L, slippage", "performance", []),
+    ("11", "Bitcoin 1:1 vs 2:1 on paper, with Capital.com's overnight fee (live unchanged)", "leverage", []),
 ]
 LIVE_PHRASE = "I UNDERSTAND THE RISK"
 
@@ -50,6 +53,7 @@ def _for_the_packager():
     """Never called: names the modules so the packager bundles them and the libraries they use."""
     import bestbot_core.backtest, bestbot_core.engines, bestbot_core.live, bestbot_core.paper  # noqa: F401
     import bestbot_core.portfolio, bestbot_core.brackets, bestbot_core.replay, bestbot_core.performance  # noqa: F401
+    import bestbot_core.btc_leverage  # noqa: F401
     import bot.alerts, bot.capital_com, bot.variant_paper  # noqa: F401
 
 
@@ -189,6 +193,8 @@ def run(cmd: str, args: list[str]) -> int:
             replay.replay(a.day, a.send)
         elif cmd == "performance":
             importlib.import_module("bestbot_core.performance").main(args if "--offline" in args else live_flag(args))
+        elif cmd == "leverage":
+            importlib.import_module("bestbot_core.btc_leverage").main(args)
         elif cmd == "backtest":
             importlib.import_module("bestbot_core.backtest").main()
         return 0
@@ -251,7 +257,7 @@ def menu() -> int:
 
 
 COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
-            "replay", "performance"}
+            "replay", "performance", "leverage"}
 
 
 def main(argv=None) -> int:

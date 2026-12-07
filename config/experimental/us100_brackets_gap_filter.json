@@ -1,0 +1,17 @@
+{
+ "frozen": "2026-12-07",
+ "review": [
+  "2027-06-07",
+  "2027-12-07"
+ ],
+ "mode": "paper only - never read by BestBot",
+ "source": "quant-trend-research iteration 28 (CFD_RESEARCH_REPORT.md)",
+ "costs": "qtr/cfd.py Capital.com model",
+ "strategy": "US Tech 100 brackets (1 sigma stop, 3R) only when side x opening gap > +0.3726% (training 70th percentile)",
+ "evidence": {
+  "all_trades_oos_sharpe": 0.71,
+  "filtered_oos_sharpe": 0.59,
+  "oos_max_dd": "-6.0% vs -9.4%",
+  "trades_kept": "35%"
+ }
+}

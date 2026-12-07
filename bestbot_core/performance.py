@@ -20,7 +20,9 @@ Definitions:
   - average R:R (realized): the average gain divided by the average loss;
   - average result in R (US Tech 100): each result divided by its stop-loss distance; a full stop-loss is about -1R;
   - maximum drawdown: the largest fall of the cumulative result from its peak;
-  - net P/L: closed trades plus overnight fees.
+  - net P/L: closed trades plus overnight fees;
+  - overnight: Capital.com's overnight charges (SWAP transactions), shown on their own; 'BestBot leverage' compares
+    bitcoin's with its 2:1 paper account.
 
 1:3 means risking 1 to aim for 3; it is not a 3x return. Most trades end at the stop-loss or at the 16:00 close (see
 the backtest reference).
@@ -308,11 +310,13 @@ def real_view(txs: list[dict], names: dict | None = None, limit_usd: float = 0.0
         mine = [t for t in rows if market_of(t.get("instrumentName", ""), names) == key]
         trades = [CC.tx_amount(t) for t in mine if t.get("transactionType") == "TRADE" and CC.tx_amount(t) != 0]
         fees = sum(CC.tx_amount(t) for t in mine if t.get("transactionType") != "TRADE")
+        overnight = [CC.tx_amount(t) for t in mine if t.get("transactionType") == "SWAP"]
         if not mine:
-            out[key] = {"trades": 0}
+            out[key] = {"trades": 0, "overnight": 0.0, "overnight_charges": 0}
             continue
         v = stats(trades)
-        v.update({"fees": fees, "net": sum(trades) + fees, "max_drawdown": curve_drawdown([CC.tx_amount(t) for t in mine]),
+        v.update({"fees": fees, "overnight": sum(overnight), "overnight_charges": len(overnight),
+                  "net": sum(trades) + fees, "max_drawdown": curve_drawdown([CC.tx_amount(t) for t in mine]),
                   "currency": next((t.get("currency") for t in mine if t.get("currency")), ""),
                   "first": CC.tx_time(mine[0]).isoformat(timespec="seconds"),
                   "last": CC.tx_time(mine[-1]).isoformat(timespec="seconds")})
@@ -414,8 +418,10 @@ def show(res: dict) -> None:
         print(f"\n{LABEL[key]}")
         for line in table(key, r, model.get(key), ref.get(key), (r or {}).get("currency", "")):
             print(line)
-        if r and r.get("trades"):
-            print(f"  fees (overnight and others): {r['fees']:+,.2f}; your worst trade {r['worst']:+,.2f}"
+        if r and (r.get("trades") or r.get("overnight_charges")):
+            worst = f"; your worst trade {r['worst']:+,.2f}" if r.get("trades") else ""
+            print(f"  fees: {r['fees']:+,.2f}, of which overnight {r.get('overnight', 0.0):+,.2f} "
+                  f"({r.get('overnight_charges', 0)} charges){worst}"
                   + (f"; {r['over_limit']} closed trade(s) lost more than your per-trade limit" if r.get("over_limit")
                      else ""))
         rf = ref.get(key) or {}
@@ -434,6 +440,9 @@ def show(res: dict) -> None:
                    f"year, maximum drawdown {sl['max_drawdown_out_of_sample']:.0%}" if "cagr_out_of_sample" in sl else "")
             print(f"  backtest at {sl['leverage']:g}:1 ({res.get('profile', '')}), this market alone: {sl['cagr']:+.1%} a "
                   f"year since {ref['window'][0][:7]}, maximum drawdown {sl['max_drawdown']:.0%}{oos}")
+            if key == "BTCUSD" and sl["leverage"] > 1:
+                print("  (that uses the backtest's overnight fee, T-bill + 4% a year; at Capital.com's published 0.062% a "
+                      "night bitcoin at 2:1 did worse: see 'BestBot leverage', menu 11)")
         e = exe.get(key)
         if e:
             if e["measured"]:

@@ -1,0 +1,20 @@
+{
+ "frozen": "2026-12-07",
+ "review": [
+  "2027-06-07",
+  "2027-12-07"
+ ],
+ "mode": "paper only - never read by BestBot",
+ "source": "quant-trend-research iteration 28 (CFD_RESEARCH_REPORT.md)",
+ "costs": "qtr/cfd.py Capital.com model",
+ "strategy": "one account: bitcoin trend B at 1:1 (60% weight) + US Tech 100 brackets (1 sigma stop, 3R)",
+ "w_btc": 0.6,
+ "btc_leverage": 1.0,
+ "us100_risk_per_trade": {
+  "balanced": "0.5-1%",
+  "aggressive": "2%"
+ },
+ "us100_leverage_cap": 5,
+ "evidence_2023_26_balanced": "about +16-18%/yr, worst about -16 to -20% (accounts $20-$1,000)",
+ "monte_carlo_3y_balanced_$20": "median $49, 5th percentile $27, 1% end below $20"
+}
