@@ -32,3 +32,15 @@ jobs:
 
       - name: Run the tests
         run: python -m pytest tests -q -p no:cacheprovider
+
+      - name: Tell Discord the tests failed
+        if: failure()
+        env:
+          QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$QTR_WEBHOOK_URL" ]; then echo "No QTR_WEBHOOK_URL secret: nothing sent."; exit 0; fi
+          msg="BestBot tests FAILED after a code change: the next checks may break until it's fixed. Details: $RUN_URL"
+          code=$(jq -n --arg c "$msg" '{content: $c}' | curl -sS -o /dev/null -w "%{http_code}" \
+                 -H "Content-Type: application/json" --data-binary @- "$QTR_WEBHOOK_URL")
+          echo "Discord answered HTTP $code"
