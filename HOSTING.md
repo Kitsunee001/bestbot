@@ -111,6 +111,9 @@ For every job:
 - **Tests on every code change:** each push of code runs the tests (*Actions → Tests*). 85 run on GitHub; 8 more compare the engines with the licensed Nasdaq minute data, which isn't in the repository, so they run only on your PC.
 - **Pinned versions:** `requirements.txt` and `requirements.lock` hold the exact library versions of a working run, so a new release can't break the alerts overnight. If Yahoo changes and the data library needs an update, change the versions in both files, push, and check that *Tests* and the next BestBot run pass.
 - **Secret scanning and push protection:** on. GitHub blocks a push that contains a known kind of key or token, and flags any it finds in the repository.
+- **Backup crypto prices:** when Yahoo fails or is behind, the missing days for bitcoin, ether and XRP come from Coinbase's public prices (no key). Coinbase's closes match Yahoo's within about 0.2%, and its volume is rescaled to Yahoo's level because one trend rule uses volume. In simulated 7-day Yahoo outages at 24 past moments, the targets matched on 159 of 168 days; the other 9 differed by one of the 9 rules. To compare both sources from GitHub: *Actions → BestBot → Run workflow*, tick *test_backup* (set *trigger* to `check`). US Tech 100's minute prices still come from Yahoo only; if they fail, the failure alert tells you.
+- **Strategy health:** the daily summary says how far each live strategy has dropped since 2026-12-07 against its worst backtest drop, and Discord gets a warning the first time one goes past it.
+- **Market calendar:** NYSE's official holidays through 2028, then computed from NYSE's rules (checked against every official year).
 
 **Updating the code from your PC:** in the BestBot folder, run `git pull`, make the change, commit, then `git push`.
 
