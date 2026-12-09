@@ -52,8 +52,11 @@ REFERENCE = ROOT / "results" / "trade_stats.json"
 HISTORY = ROOT / "state" / "capital" / "history"
 OUT = ROOT / "logs" / "capital" / "performance.json"
 START = date(2026, 12, 7)                       # the day BestBot's paper and live tracking start
-NAMES = {"US100": ("us tech 100", "us100", "nasdaq"), "BTCUSD": ("bitcoin", "btc")}
-LABEL = {"US100": "US Tech 100", "BTCUSD": "Bitcoin"}
+NAMES = {"US100": ("us tech 100", "us100", "nasdaq"), "BTCUSD": ("bitcoin", "btc"),
+         "ETHUSD": ("ethereum",), "XRPUSD": ("xrp", "ripple")}     # not "ether": it is inside "Netherlands"
+LABEL = {"US100": "US Tech 100", "BTCUSD": "Bitcoin", "ETHUSD": "Ether", "XRPUSD": "XRP"}
+COIN_KEYS = {"ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD"}     # BESTBOT+ alt coins (alerts only; 2026-12-09)
+COIN_SLIP_BP = 5.0                              # alt-coin cost a side = half Capital.com's spread + this
 ASSUMED_BP = {"US100": 1.0, "BTCUSD": 10.0}     # the backtest's cost a side against the mid (engines US_COST, BTC_COST)
 MIN_FILLS = 30                                  # fills before the live cost says much about the backtest's assumption
 
@@ -151,11 +154,12 @@ def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0) -> li
     return out
 
 
-def btc_episodes(df: pd.DataFrame) -> tuple[list[dict], dict | None]:
+def btc_episodes(df: pd.DataFrame, cost: float | None = None) -> tuple[list[dict], dict | None]:
     """Bitcoin trend trades at 1x: from the first day with a position to the day it is back to 0 (whose exit cost
-    counts), as a % of the bitcoin money. (closed trades, the open one or None)."""
+    counts), as a % of the bitcoin money. (closed trades, the open one or None). Also used for ether and XRP, with
+    their own cost a side."""
     from bestbot_core import engines as EN
-    r, held = EN.btc_daily(df, 1.0, with_held=True)
+    r, held = EN.btc_daily(df, 1.0, with_held=True, **({} if cost is None else {"cost": cost}))
     eps, cur = [], None
     for t in range(1, len(r)):
         h = float(held.iloc[t])
@@ -167,6 +171,26 @@ def btc_episodes(df: pd.DataFrame) -> tuple[list[dict], dict | None]:
                 eps.append({"start": cur["start"], "end": r.index[t], "ret": cur["g"] - 1})
                 cur = None
     return eps, ({"start": cur["start"], "ret": cur["g"] - 1} if cur else None)
+
+
+def coin_inputs(coin: str, refresh: bool = False) -> pd.DataFrame:
+    """An alt coin's daily bars with version B's share, in btc_inputs' format. The share is the one the live alerts
+    use (the same 9 rules on the same Yahoo bars; checked equal on every day of history on 2026-12-09)."""
+    from bestbot_core import altcoins
+    from bestbot_core import engines as EN
+    from bot import crypto_trend_paper as CT
+    raw, _note = altcoins.coin_prices(coin, refresh)
+    x = CT.instrument(raw[["open", "high", "low", "close", "volume"]].fillna(0.0), coin)
+    pos = CT.versions(x)[3]
+    idx = pd.DatetimeIndex(x["dates"])
+    df = pd.DataFrame({"O": x["O"], "H": x["H"], "L": x["L"], "C": x["C"], "share": pos.to_numpy()}, index=idx)
+    df["rf"] = EN.rf_annual(idx).to_numpy()
+    return df
+
+
+def coin_cost(coin: str) -> float:
+    from bestbot_core import altcoins
+    return (altcoins.COINS[coin]["spread_bp"] / 2 + COIN_SLIP_BP) / 1e4
 
 
 def exit_shares(trades: list[dict]) -> dict:
@@ -263,6 +287,14 @@ def model_since(start: date = START) -> dict:
     eps = [e for e in eps if e["start"].date() >= start]
     out["BTCUSD"] = {**stats([e["ret"] * s["btc_usd"] for e in eps]),
                      "open_trade_usd": open_["ret"] * s["btc_usd"] if open_ and open_["start"].date() >= start else None}
+    for coin, usd in (s.get("alt_usd") or {}).items():         # BESTBOT+: ether / XRP at the sizes the alerts give
+        key = COIN_KEYS.get(coin)
+        if not key or not usd:
+            continue
+        eps, open_ = btc_episodes(coin_inputs(coin), coin_cost(coin))
+        eps = [e for e in eps if e["start"].date() >= start]
+        out[key] = {**stats([e["ret"] * usd for e in eps]),
+                    "open_trade_usd": open_["ret"] * usd if open_ and open_["start"].date() >= start else None}
     return out
 
 
@@ -307,7 +339,7 @@ def real_view(txs: list[dict], names: dict | None = None, limit_usd: float = 0.0
     rows = sorted((t for t in txs if t.get("transactionType") in CC.TRADING_TX and CC.tx_time(t) is not None),
                   key=CC.tx_time)
     out = {}
-    for key in ("US100", "BTCUSD", "other"):
+    for key in ("US100", "BTCUSD", "ETHUSD", "XRPUSD", "other"):
         mine = [t for t in rows if market_of(t.get("instrumentName", ""), names) == key]
         trades = [CC.tx_amount(t) for t in mine if t.get("transactionType") == "TRADE" and CC.tx_amount(t) != 0]
         fees = sum(CC.tx_amount(t) for t in mine if t.get("transactionType") != "TRADE")
@@ -414,7 +446,8 @@ def show(res: dict) -> None:
     print("Trade performance by market (read-only; this is research, not investment advice)")
     if res.get("real_note"):
         print(f"  Your Capital.com trades: {res['real_note']}")
-    for key in ("US100", "BTCUSD"):
+    coins = [k for k in COIN_KEYS.values() if k in model or ((real or {}).get(k) or {}).get("trades")]
+    for key in ("US100", "BTCUSD", *coins):
         r = (real or {}).get(key) if real else None
         print(f"\n{LABEL[key]}")
         for line in table(key, r, model.get(key), ref.get(key), (r or {}).get("currency", "")):
@@ -432,6 +465,9 @@ def show(res: dict) -> None:
                   f"stop-loss, {x.get('close', 0):.0%} closed at 16:00 (stop-loss on average {rf.get('avg_stop_pct', 0):.2f}% "
                   f"from the entry); out of sample {rf['out_of_sample'].get('win_rate', 0):.0%} winners, average "
                   f"{rf['out_of_sample'].get('avg_r', 0):+.2f}R")
+        if key in COIN_KEYS.values():
+            print("  alerts only: BestBot sends no orders for this coin, and the backtest reference covers US Tech 100 "
+                  "and bitcoin only (iteration 29 on the full histories: ether Sharpe 1.00, XRP 0.70)")
         if key == "BTCUSD" and rf:
             print(f"  backtest: a trade lasts {rf.get('avg_days', 0):.0f} days on average; per-deal results on Capital.com "
                   "differ, because each resize is a separate deal")
