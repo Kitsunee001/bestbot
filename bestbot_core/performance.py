@@ -97,9 +97,10 @@ def compounded_drawdown(r: pd.Series) -> float:
 
 
 # =============================================================================== model trades (backtest engines)
-def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0) -> list[dict]:
+def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0, gap_min: float | None = None) -> list[dict]:
     """Every US Tech 100 bracket trade at 1x, with its exit and its result in R. These are the same steps as
-    bestbot_core.engines.us_bracket_trades (tests/test_performance.py checks the sums to 1e-12)."""
+    bestbot_core.engines.us_bracket_trades (tests/test_performance.py checks the sums to 1e-12). gap_min: the live
+    opening-gap filter (2026-12-09: the alerts use it since BESTBOT+, so the model column must too)."""
     from bestbot_core import engines as EN
     cost, slip = EN.US_COST, EN.US_SLIP
     sigma, tw, top, bot = inp
@@ -110,6 +111,7 @@ def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0) -> li
         if np.isnan(sigma[i]).any():
             continue
         O, H, L, C = d.O[i], d.H[i], d.L[i], d.C[i]
+        pc = d.prev_close[i] if np.isfinite(d.prev_close[i]) else O[0]
         pos, entry, stop, tgt, dist, last = 0, 0.0, np.nan, np.nan, np.nan, 0
 
         def scan(b0, b1):
@@ -142,6 +144,8 @@ def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0) -> li
                 c = C[k]
                 ub, lb = top[i] * (1 + sigma[i, k]), bot[i] * (1 - sigma[i, k])
                 want = 1 if c > ub else (-1 if c < lb else 0)
+                if want and gap_min is not None and want * (O[0] / pc - 1) <= gap_min:
+                    want = 0                        # the live opening-gap filter
                 if want:
                     pos, entry = want, O[k + 1]
                     dist = stop_k * sigma[i, k]
@@ -266,21 +270,24 @@ def rr_note() -> str:
 def model_since(start: date = START) -> dict:
     """The alerted trades since `start`, in dollars at the sizes the alerts give (model prices and the backtest's
     costs, before your real fills)."""
+    from bestbot_core import brackets
     from bestbot_core import engines as EN
     from bestbot_core import live
     from bot import crypto_trend_paper as CT
     from bot import variant_paper as VP
     s = live.settings()
+    gap = brackets.GAP_MIN if s.get("us100_gap_filter") else None
     out = {}
     panel, _bad = VP.load_panel()
     us = []
     if panel is not None:
-        for t in us_bracket_details(panel, EN.us_inputs(panel), s["us100_target_r"]):
+        for t in us_bracket_details(panel, EN.us_inputs(panel), s["us100_target_r"], gap_min=gap):
             if t["date"].date() >= start:
                 n, level = live.us_lots(s["us100_usd"], t["entry"])
                 if n:
                     us.append({**t, "usd": t["ret"] * n * live.LOT_US * level})
-    out["US100"] = {**stats([t["usd"] for t in us], [t["r"] for t in us]), "exits": exit_shares(us) if us else {}}
+    out["US100"] = {**stats([t["usd"] for t in us], [t["r"] for t in us]), "exits": exit_shares(us) if us else {},
+                    "list": us}
     fwd, _note = CT.fetch_forward("BTC-USD", refresh=False)
     df, _ = EN.btc_inputs(fwd)
     eps, open_ = btc_episodes(df)
@@ -357,6 +364,33 @@ def real_view(txs: list[dict], names: dict | None = None, limit_usd: float = 0.0
             v["over_limit"] = sum(1 for p in trades if -p > limit_usd + 1e-9)
         out[key] = v
     return out
+
+
+def hand_vs_alerts(txs: list[dict], model_list: list[dict], names: dict | None = None) -> dict:
+    """US Tech 100, day by day (New York dates): the alerted trades (model result at the alert size, in $) against
+    your closed Capital.com trades (account currency). Shows the alerts you didn't trade and the trades without an
+    alert. Capital.com's history gives each closed trade's result, not its entry time or price, so this compares
+    results per day (2026-12-09)."""
+    names = names or {}
+    real, model = {}, {}
+    for t in txs:
+        if t.get("transactionType") != "TRADE" or market_of(t.get("instrumentName", ""), names) != "US100":
+            continue
+        amt, when = CC.tx_amount(t), CC.tx_time(t)
+        if amt != 0 and when is not None:
+            real.setdefault(str(pd.Timestamp(when).tz_convert("America/New_York").date()), []).append(amt)
+    for m in model_list or []:
+        model.setdefault(str(pd.Timestamp(m["date"]).date()), []).append(m)
+    rows = []
+    for day in sorted(set(real) | set(model)):
+        ms, rs = model.get(day, []), real.get(day, [])
+        rows.append({"date": day, "alerts": len(ms), "alert_usd": float(sum(m["usd"] for m in ms)),
+                     "alert_exits": [m["kind"] for m in ms], "yours": len(rs), "your_result": float(sum(rs))})
+    both = [r for r in rows if r["alerts"] and r["yours"]]
+    return {"rows": rows, "missed": [r["date"] for r in rows if r["alerts"] and not r["yours"]],
+            "extra": [r["date"] for r in rows if r["yours"] and not r["alerts"]],
+            "both_days": len(both), "both_alert_usd": float(sum(r["alert_usd"] for r in both)),
+            "both_your_result": float(sum(r["your_result"] for r in both))}
 
 
 def execution_view(log: Path = CC.ORDER_LOG, cfg: dict | None = None) -> dict:
@@ -471,6 +505,18 @@ def show(res: dict) -> None:
         if key == "BTCUSD" and rf:
             print(f"  backtest: a trade lasts {rf.get('avg_days', 0):.0f} days on average; per-deal results on Capital.com "
                   "differ, because each resize is a separate deal")
+        hv = res.get("hand_vs_alerts") if key == "US100" else None
+        if hv and hv["rows"]:
+            cur = (r or {}).get("currency", "") or "account currency"
+            print(f"  your trades vs the alerts, day by day (alert results at the alert size in $; yours in {cur}):")
+            print(f"    {'date':10s} {'alerts':>6s} {'alert result':>13s} {'your trades':>12s} {'your result':>12s}")
+            for x in hv["rows"][-15:]:
+                print(f"    {x['date']:10s} {x['alerts']:6d} {x['alert_usd']:+13,.2f} {x['yours']:12d} "
+                      f"{x['your_result']:+12,.2f}")
+            print(f"    days with both: {hv['both_days']} (alerts {hv['both_alert_usd']:+,.2f} $, yours "
+                  f"{hv['both_your_result']:+,.2f}); alerts you didn't trade: {len(hv['missed'])}; trades without "
+                  f"an alert: {len(hv['extra'])}. A big gap on days with both means late entries, worse prices or a "
+                  "different size than the alert.")
         if rf.get("sleeve"):
             sl = rf["sleeve"]
             oos = (f"; out of sample (from {ref.get('out_of_sample_from', '')[:7]}) {sl['cagr_out_of_sample']:+.1%} a "
@@ -527,7 +573,10 @@ def compute(api=None, since: date = START, real_note: str = "") -> dict:
             for key, epic in (("US100", cfg["epics"].get("us100")), ("BTCUSD", cfg["epics"].get("bitcoin"))):
                 if epic:
                     names[key] = (api.market(epic).get("instrument") or {}).get("name", "")
-            res["real"] = real_view(fetch_transactions(api, since), names, float(cfg.get("max_trade_risk_usd") or 0.0))
+            txs = fetch_transactions(api, since)
+            res["real"] = real_view(txs, names, float(cfg.get("max_trade_risk_usd") or 0.0))
+            res["hand_vs_alerts"] = hand_vs_alerts(txs, (res.get("model") or {}).get("US100", {}).get("list", []),
+                                                   names)
             if not any(v.get("trades") for v in res["real"].values()):
                 res["real_note"] = f"no closed trade since {since.isoformat()} in Capital.com's history"
         except Exception as e:
