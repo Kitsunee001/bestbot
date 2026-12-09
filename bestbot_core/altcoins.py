@@ -11,7 +11,8 @@ minimum steps (ETH 0.001, XRP 1) and the loss a repeat of the coin's worst day w
 2020, XRP -55% intraday on 23 December 2020).
 NO ORDERS: these coins are alerts only. BestBot's order safeguards treat bitcoin as the one market allowed without a
 stop-loss (its worst-day cap), and that isn't extended to other coins here. You place these trades yourself.
-DATA: Yahoo daily bars (ETH-USD and XRP-USD from 2017), cached in data/raw/forward/.
+DATA: Yahoo daily bars (ETH-USD and XRP-USD from 2017), cached in data/raw/forward/; missing days come from
+Coinbase when Yahoo fails (bestbot_core/backup_prices.py).
 """
 from __future__ import annotations
 
@@ -38,6 +39,13 @@ def coin_prices(coin: str, refresh: bool = True) -> tuple[pd.DataFrame, str]:
         if not path.exists():
             raise
         df, note = pd.read_csv(path, index_col=0, parse_dates=True), f"cached (update failed: {type(e).__name__})"
+    if refresh:                                             # Yahoo down or behind: fill from Coinbase (2026-12-09)
+        from bestbot_core import backup_prices
+        try:
+            df, extra = backup_prices.extend(df, coin)
+            note = note if extra in ("up to date", "no backup") else f"{note}; {extra}"
+        except Exception as e:
+            note = f"{note}; Coinbase backup failed ({type(e).__name__})"
     today = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
     df = df[(df.index < today) & (df["close"] > 0)].copy()             # complete days only
     for c in ("open", "high", "low"):

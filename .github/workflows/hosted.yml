@@ -41,6 +41,10 @@ on:
         description: "Test: fail on purpose to check the Discord failure alert (sends nothing else)"
         type: boolean
         default: false
+      test_backup:
+        description: "Test: compare the backup crypto prices (Coinbase) with Yahoo's, from GitHub's network"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -72,6 +76,10 @@ jobs:
 
       - name: Install
         run: pip install -r requirements.txt -c requirements.lock   # pinned versions (see requirements.txt)
+
+      - name: Backup price check
+        if: inputs.test_backup
+        run: python -m bestbot_core.backup_prices --check
 
       - name: Test alert
         if: inputs.test_alert

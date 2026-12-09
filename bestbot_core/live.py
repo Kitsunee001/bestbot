@@ -384,6 +384,9 @@ def run(argv: list[str], execute: bool = False) -> None:
             from bestbot_core import daily_summary
             if daily_summary.enabled():
                 daily_summary.install(A, s)
+        from bestbot_core import backup_prices      # bitcoin prices: Coinbase fills the days Yahoo misses (2026-12-09)
+        A.CT.fetch_forward = backup_prices.with_backup(getattr(A.CT.fetch_forward, "__wrapped__",
+                                                               A.CT.fetch_forward))
         from bestbot_core import altcoins
         altcoins.wrap_btc_pass(A, s)                 # BESTBOT+: ether / XRP alerts after the bitcoin check (if set)
         if s.get("alt_usd"):
