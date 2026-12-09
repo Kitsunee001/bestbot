@@ -380,6 +380,10 @@ def run(argv: list[str], execute: bool = False) -> None:
         patch_alerts(A, s)
         spread_filter(A, s)
         stop_on_request(A)
+        if scheduled:                               # the hosted copy: one "still running" summary a day (2026-12-09)
+            from bestbot_core import daily_summary
+            if daily_summary.enabled():
+                daily_summary.install(A, s)
         from bestbot_core import altcoins
         altcoins.wrap_btc_pass(A, s)                 # BESTBOT+: ether / XRP alerts after the bitcoin check (if set)
         if s.get("alt_usd"):

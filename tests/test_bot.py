@@ -46,7 +46,9 @@ def test_orders_need_a_console(monkeypatch):
 
 def test_paper_results_start_flat(tmp_path, monkeypatch):
     monkeypatch.setattr(paper, "LOG", tmp_path / "runs.jsonl")            # keep the real paper log untouched
-    out = paper.compute(100.0, refresh=False, now=pd.Timestamp("2026-12-07 08:00", tz="America/New_York"))
+    # a start after all saved data (real paper days exist since 2026-12-07, so a fixed past date no longer works)
+    monkeypatch.setattr(paper, "START", pd.Timestamp("2099-01-05"))
+    out = paper.compute(100.0, refresh=False, now=pd.Timestamp("2099-01-05 08:00", tz="America/New_York"))
     assert set(out["profiles"]) == set(paper.profiles())
     for s in out["profiles"].values():
         assert s["days"] == 0 and s["value_usd"] == 100.0

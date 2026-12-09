@@ -216,7 +216,8 @@ class Alerts:
         LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(LOG, "a") as f:
             f.write(json.dumps({"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "kind": kind,
-                                "title": title, "body": body, **(extra or {})}, default=float) + "\n")
+                                "title": title, "body": body, "pushed": bool(push and not self.quiet),
+                                **(extra or {})}, default=float) + "\n")
         if push and not self.quiet:
             desktop(title, body)
             self.notifier.send("WARNING", title, body)

@@ -20,6 +20,7 @@ on:
     - cron: "5,35 13-20 * * 1-5"   # US Tech 100 checks (every 30 minutes, 10:00-15:30 New York)
     - cron: "47 19,20 * * 1-5"     # close reminder before 16:00 New York
     - cron: "30 21 * * 1-5"        # after the close: save the day's minute bars, paper results
+    - cron: "30 21 * * 0,6"        # weekends: the daily "BestBot is running" summary (crypto only)
     - cron: "25 0 * * *"           # bitcoin target after the 00:00 UTC daily close
   workflow_dispatch:
     inputs:

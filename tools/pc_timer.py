@@ -8,7 +8,7 @@ reach your phone. Nothing here trades, and no credential is read or stored: gh k
 SLOTS (UTC, the workflow's own times):
   - weekdays: :05 and :35 of hours 13-20 (US Tech 100 checks; they cover New York's summer and winter hours),
     19:45 and 20:45 (the close reminder), 21:30 (after the close: paper results too);
-  - every day: 00:25 (bitcoin, ether, XRP after the daily close).
+  - every day: 00:25 (bitcoin, ether, XRP after the daily close); weekends also 21:30 (the daily summary).
 A slot is started once, up to 25 minutes late (the bot accepts a check up to 45 minutes late). State and log live in
 %LOCALAPPDATA%\\BestBot\\ (pc_timer.json, pc_timer.log), outside the repository.
 
@@ -38,6 +38,8 @@ def slots(day: date) -> list[tuple[datetime, str]]:
     if day.weekday() < 5:
         out += [(at(h, m), "check") for h in range(13, 21) for m in (5, 35)]
         out += [(at(19, 45), "check"), (at(20, 45), "check"), (at(21, 30), "paper")]
+    else:
+        out.append((at(21, 30), "check"))       # weekends: the daily summary run (bestbot_core/daily_summary.py)
     return sorted(out)
 
 
