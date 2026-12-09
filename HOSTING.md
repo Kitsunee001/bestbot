@@ -106,6 +106,12 @@ For every job:
 
 **Cost:** nothing. GitHub Actions are free on public repositories. (While the repository was private, each run billed about 1 minute against the Free plan's included usage, about 2,000 minutes a month.)
 
+**Safeguards (added 2026-12-09):**
+- **Failure alerts:** when a BestBot check, the relay or the tests fail, Discord gets a message with a link to the run. GitHub itself emails nobody for runs the relay starts. To see what the alert looks like: *Actions → BestBot → Run workflow*, tick *test_failure*.
+- **Tests on every code change:** each push of code runs the tests (*Actions → Tests*). 85 run on GitHub; 8 more compare the engines with the licensed Nasdaq minute data, which isn't in the repository, so they run only on your PC.
+- **Pinned versions:** `requirements.txt` and `requirements.lock` hold the exact library versions of a working run, so a new release can't break the alerts overnight. If Yahoo changes and the data library needs an update, change the versions in both files, push, and check that *Tests* and the next BestBot run pass.
+- **Secret scanning and push protection:** on. GitHub blocks a push that contains a known kind of key or token, and flags any it finds in the repository.
+
 **Updating the code from your PC:** in the BestBot folder, run `git pull`, make the change, commit, then `git push`.
 
 ## Option A: your own PC
