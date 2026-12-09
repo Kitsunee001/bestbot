@@ -8,7 +8,8 @@
 # hosted.yml is a fresh copy created by the owner's account, so GitHub registers its schedule from scratch.
 # RESULT: this fresh copy got no scheduled run in 8 test slots (22:40-23:20 UTC on 2026-12-07). GitHub started its
 # first scheduled run about 12 hours later (2026-12-08 11:02 UTC); later ones arrive hours late and at odd times. So the
-# PC timer (tools/pc_timer.py) starts the on-time runs. A late scheduled run does no harm: it checks out the newest main
+# relay workflow (relay.yml, since 2026-12-09) starts the on-time runs, with the PC timer as a backup. A late scheduled
+# run does no harm: it checks out the newest main
 # (see checkout below), so it starts from the latest saved state and repeats no alert.
 # Outside timers (the PC timer, cron-job.org) can also start this workflow through the API (workflow_dispatch, trigger
 # "check", or "paper" after the close); HOSTING.md has the setup. Runs go one at a time, and the alert state committed

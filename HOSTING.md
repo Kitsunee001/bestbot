@@ -16,30 +16,39 @@ use `BestBot.exe` on your PC (menu 2). This is research, not investment advice.*
    - On a server, paste it into `bestbot.env` (step B4).
 
 ## Option C: GitHub Actions (no card, set up 2026-12-07)
-BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.github/workflows/hosted.yml` runs it on a schedule. Each run does one pass of the live signals, then saves the state, the minute bars and the logs back to the repository.
+BestBot runs in the GitHub repository `bestbot`, public since 2026-12-09 (the relay below needs that). The workflow `.github/workflows/hosted.yml` runs it. Each run does one pass of the live signals, then saves the state, the minute bars and the logs back to the repository.
+
+**Public means:** anyone can read the code, `config/bot.json` (including the account size), the alert log and the paper results. The Discord webhook stays a hidden secret, and Capital.com credentials are never in the repository. Nobody else can start or change the workflows.
 
 **When it runs (New York time):**
 - every 30 minutes from 10:00 to 15:30 on weekdays, for the US Tech 100 checks;
 - once around 15:47, for the close reminder;
 - once after the close, to save the day's minute bars and the paper results;
-- every day after 00:25 UTC, for bitcoin.
+- every day after 00:25 UTC, for bitcoin, ether and XRP;
+- every day around 21:30 UTC, for the daily summary.
 
-**Delays:** GitHub often starts scheduled runs 3–10 minutes late, sometimes much later. Each alert says which check it belongs to, so you can see how late it is.
-
-**GitHub's own schedule is unreliable for this account:** no scheduled run started during the first day, even after fixing the commit identity and recreating the workflow as a fresh file (`hosted.yml`). Since 2026-12-08 GitHub starts some scheduled runs, but hours late and at odd times (one 00:25 run was created at 04:20 and started at 10:46). So the on-time runs are started from outside: the PC timer below, or cron-job.org. Late scheduled runs do no harm: every run starts from the newest saved state, so none repeats an alert.
-
-### On-time runs from this PC (set up 2026-12-07; works now)
-This PC starts the hosted check at each slot. The Windows task **BestBot timer** runs `tools\pc_timer.py` every 5 minutes. When a slot is due, it starts the workflow through the GitHub CLI, which is already signed in on this PC. The hosted run has the Discord webhook, so alerts reach your phone. The task never trades and stores no credential.
+### Around the clock on GitHub: the relay (set up 2026-12-09)
+The workflow `.github/workflows/relay.yml` starts every check on time, with nothing running on your PC. Each relay run takes a few seconds: it starts the BestBot check (`hosted.yml`) when a slot is due, then queues the next relay run behind a wait timer (the environments `relay-wait-1` to `relay-wait-480`, in minutes). A run waiting on a timer holds no GitHub machine and costs nothing. That keeps it within GitHub's Actions rules, which forbid a job that runs nonstop. Wait timers exist only on public repositories, which is why the repository is public.
 
 **Slots (UTC):**
 - weekdays: :05 and :35 from 13:05 to 20:35 for the US Tech 100 checks;
 - weekdays: 19:45 and 20:45 for the close reminder;
-- weekdays: 21:30, after the close;
-- every day: 00:25 for the crypto check.
+- weekdays: 21:30, after the close (paper results and the daily summary);
+- every day: 00:25 for the crypto check;
+- weekends: 21:30 for the daily summary.
 
-A missed slot is still started up to 25 minutes late.
+**How late:** a check usually starts 1–3 minutes after its slot.
 
-**Needs:** the PC on, you logged in, and the lid open. Sleep is set to "never" on this PC.
+**If the chain breaks:** the relay's own schedule restarts it (GitHub runs that one late, within a few hours), and the PC timer below covers slots while the PC is on.
+
+**Start it by hand:** *Actions → BestBot relay → Run workflow*. **Stop it:** *Actions → BestBot relay → … → Disable workflow*.
+
+**GitHub's own schedule** (the cron lines in `hosted.yml`) stays on as one more backup. For this account it starts runs hours late and at odd times. Late runs do no harm: every run starts from the newest saved state, so none repeats an alert.
+
+**Daily summary:** one Discord message a day, from the first run after 21:15 UTC. It says "BestBot is running: no trade today" (or lists the alerts it sent), how many US Tech 100 checks ran, and the crypto targets. To turn it off, set `"daily_summary": false` in `config/bot.json`.
+
+### Backup timer on this PC (optional)
+The Windows task **BestBot timer** runs `tools\pc_timer.py` every 5 minutes. From 10 to 35 minutes after each slot, it starts the check only if no run has started since the slot (the relay normally has). It only helps while the PC is on. The task never trades and stores no credential.
 
 **Log:** `%LOCALAPPDATA%\BestBot\pc_timer.log`.
 
@@ -47,10 +56,8 @@ A missed slot is still started up to 25 minutes late.
 
 **Remove:** in PowerShell, `Unregister-ScheduledTask -TaskName "BestBot timer"`.
 
-**When the PC is off:** the cron-job.org timer below keeps runs on time, and it can run alongside this one. The alert state stops a second run from repeating an alert.
-
 ### On-time runs with an outside timer (cron-job.org, free)
-GitHub's own schedule can start runs late or skip them. A free timer can start the same workflow at each slot instead. You create the token and the timer yourself. Never paste the token into a chat or a file.
+Not needed while the relay runs. If you ever stop the relay, a free outside timer can start the same workflow at each slot instead. You create the token and the timer yourself. Never paste the token into a chat or a file.
 
 **1. Make a token that can only start this workflow.**
 - On github.com, open your profile picture → *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*.
@@ -95,9 +102,9 @@ For every job:
 
 **Run it now:** *Actions → BestBot → Run workflow*.
 
-**Stop it:** *Actions → BestBot → … → Disable workflow*.
+**Stop it:** *Actions → BestBot relay → … → Disable workflow* (and the same for *BestBot*, which also stops GitHub's late schedule).
 
-**Cost:** each run bills about 1 minute. The outside timer makes about 560 runs a month; GitHub's own schedule, as a backup, up to about 450 more. Both together stay within the 2,000 free minutes a private repository gets on GitHub's Free plan.
+**Cost:** nothing. GitHub Actions are free on public repositories. (While the repository was private, each run billed about 1 minute against the Free plan's included usage, about 2,000 minutes a month.)
 
 **Updating the code from your PC:** in the BestBot folder, run `git pull`, make the change, commit, then `git push`.
 

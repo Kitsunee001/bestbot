@@ -62,7 +62,7 @@ After the review of every strategy that worked (`ALL_STRATEGIES.md`, menu 13), B
 - BESTBOT+: Sharpe 1.59, +29.1% a year, worst drop −19%.
 - The previous setup: Sharpe 1.37, +30.1% a year, worst drop −23%.
 
-**Going back:** delete `btc_weight`, `alt_coins` and `us100_gap_filter` from `configot.json`. Do it in the exe folder too.
+**Going back:** delete `btc_weight`, `alt_coins` and `us100_gap_filter` from `config/bot.json`. Do it in the exe folder too.
 
 ## Bitcoin 1:1 vs 2:1 on paper (menu 11)
 **Live since 2026-12-07 (your decision):** balanced with bitcoin at 1:1, set by `"btc_leverage": 1` in `config\bot.json`. The US Tech 100 part is unchanged. Menu 11 (`BestBot.exe leverage`) keeps two paper copies of the balanced profile side by side, from 2026-12-07:
@@ -120,6 +120,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
   - `btc_leverage` (optional): replaces the profile's bitcoin leverage. It's `1` since 2026-12-07; delete the line to use the profile's own;
   - `us100_gap_filter` (optional, off): `true` alerts a US Tech 100 trade only when the opening gap points its way by more than 0.12% (iteration 26a's rule; about 60% of trades kept). It's part of BESTBOT+ in `ALL_STRATEGIES.md`;
+  - `daily_summary` (optional, on): the hosted copy sends one "BestBot is running" message a day after 21:15 UTC, with the US Tech 100 checks done, the alerts sent and the crypto targets; `false` turns it off;
   - `account_usd`: the money the bot plans with. Position sizes are the account × weight × leverage.
 - **`config\capital.json`:**
   - the Capital.com mode, market codes and limits;
@@ -138,7 +139,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
    Every order then waits for your **YES**. An empty file named `KILL` in `state\capital\` blocks every order.
 
 ## Hosting
-See `HOSTING.md`: your own PC (free, no sign-up), or a free cloud server that sends the signals to your phone. The hosted copy never trades.
+See `HOSTING.md`: your own PC (free, no sign-up), GitHub Actions (what runs now: the public `bestbot` repository, with a relay that starts every check on time around the clock), or a free cloud server. The hosted copy sends the signals to your phone and never trades.
 - **On your PC:** menu 7, or `BestBot.exe background`, runs the signals in the background. `status` shows its latest log lines, and `stop` stops it cleanly.
 - **One copy at a time:** only one copy runs signals at once. Stop the background copy before using menu 2 for orders.
 
