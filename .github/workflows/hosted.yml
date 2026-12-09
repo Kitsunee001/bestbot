@@ -6,8 +6,10 @@
 # WHY THIS FILE IS NEW (2026-12-07): the first workflow file, bestbot.yml, was created by commits under another person's
 # old-style no-reply address. GitHub never started a scheduled run for it, even after the owner changed its cron lines.
 # hosted.yml is a fresh copy created by the owner's account, so GitHub registers its schedule from scratch.
-# RESULT: even this fresh copy got no scheduled run (8 test slots, 22:40-23:20 UTC on 2026-12-07; manual runs work),
-# so GitHub's scheduler isn't firing for this account. The PC timer (tools/pc_timer.py) starts the runs instead.
+# RESULT: this fresh copy got no scheduled run in 8 test slots (22:40-23:20 UTC on 2026-12-07). GitHub started its
+# first scheduled run about 12 hours later (2026-12-08 11:02 UTC); later ones arrive hours late and at odd times. So the
+# PC timer (tools/pc_timer.py) starts the on-time runs. A late scheduled run does no harm: it checks out the newest main
+# (see checkout below), so it starts from the latest saved state and repeats no alert.
 # Outside timers (the PC timer, cron-job.org) can also start this workflow through the API (workflow_dispatch, trigger
 # "check", or "paper" after the close); HOSTING.md has the setup. Runs go one at a time, and the alert state committed
 # by each run stops a second run from repeating an alert.
@@ -47,6 +49,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # the newest saved state, not the commit GitHub pinned when it created the run (a run created
+                      # at 04:20 and started at 10:46 on 2026-12-09 began from stale state and couldn't save)
 
       - uses: actions/setup-python@v5
         with:

@@ -26,7 +26,7 @@ BestBot runs in a **private** GitHub repository named `bestbot`. The workflow `.
 
 **Delays:** GitHub often starts scheduled runs 3–10 minutes late, sometimes much later. Each alert says which check it belongs to, so you can see how late it is.
 
-**GitHub's own schedule doesn't fire for this account (checked 2026-12-07):** not one scheduled run has ever started, even after fixing the commit identity and recreating the workflow as a fresh file (`hosted.yml`). Runs started through the API work. So the runs are started from outside: the PC timer below, or cron-job.org. A support request to GitHub (github.com/contact) is the way to get the schedule itself working.
+**GitHub's own schedule is unreliable for this account:** no scheduled run started during the first day, even after fixing the commit identity and recreating the workflow as a fresh file (`hosted.yml`). Since 2026-12-08 GitHub starts some scheduled runs, but hours late and at odd times (one 00:25 run was created at 04:20 and started at 10:46). So the on-time runs are started from outside: the PC timer below, or cron-job.org. Late scheduled runs do no harm: every run starts from the newest saved state, so none repeats an alert.
 
 ### On-time runs from this PC (set up 2026-12-07; works now)
 This PC starts the hosted check at each slot. The Windows task **BestBot timer** runs `tools\pc_timer.py` every 5 minutes. When a slot is due, it starts the workflow through the GitHub CLI, which is already signed in on this PC. The hosted run has the Discord webhook, so alerts reach your phone. The task never trades and stores no credential.
