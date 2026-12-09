@@ -5,14 +5,15 @@
  "us_done": [
   "10:00",
   "10:30",
-  "11:00"
+  "11:00",
+  "11:30"
  ],
  "us_pos": 0,
  "us_close_sent": false,
  "us_info_sent": true,
  "us_entry_bar": null,
  "us_entry_sigma": null,
- "us_last_bar": 90,
+ "us_last_bar": 120,
  "archive_day": "2026-12-08",
  "us_model_pnl": 0.0,
  "us_halted": false,
