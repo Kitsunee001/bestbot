@@ -41,3 +41,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELAY_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
         run: python3 tools/relay.py
+
+      # 2026-12-09: a failed relay run queues no successor, so on-time checks stop until the cron restarts the chain.
+      # Nobody gets a GitHub email for it (the run comes from GitHub's bot), so Discord is told.
+      - name: Tell Discord the relay failed
+        if: failure()
+        env:
+          QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$QTR_WEBHOOK_URL" ]; then echo "No QTR_WEBHOOK_URL secret: nothing sent."; exit 0; fi
+          msg="BestBot relay FAILED: on-time checks may stop until it restarts by itself (within a few hours); the PC timer covers slots while your PC is on. Details: $RUN_URL"
+          code=$(jq -n --arg c "$msg" '{content: $c}' | curl -sS -o /dev/null -w "%{http_code}" \
+                 -H "Content-Type: application/json" --data-binary @- "$QTR_WEBHOOK_URL")
+          echo "Discord answered HTTP $code"

@@ -1,0 +1,26 @@
+# Every package of a working hosted run (2026-12-09, Python 3.12, ubuntu-latest), used as pip constraints:
+#   pip install -r requirements.txt -c requirements.lock
+beautifulsoup4==4.15.0
+certifi==2026.11.20
+cffi==2.1.1
+charset_normalizer==3.5.3
+curl_cffi==0.17.1
+idna==3.21
+lxml==6.2.1
+numpy==2.5.5
+pandas==3.1.2
+peewee==4.5.3
+platformdirs==4.14.10
+protobuf==7.36.2
+pycparser==3.12
+python-dateutil==4.0.0
+pytz==2026.6
+pyyaml==6.0.4
+requests==2.34.2
+scipy==1.18.1
+soupsieve==4.1.4
+typing-extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0
+websockets==17.4
+yfinance==1.8.0

@@ -37,6 +37,10 @@ on:
         description: "Who started the run: check = the outside timer (signals only), paper = after the close (signals + paper results), manual = by hand (default)"
         type: string
         default: "manual"
+      test_failure:
+        description: "Test: fail on purpose to check the Discord failure alert (sends nothing else)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -55,13 +59,19 @@ jobs:
           ref: main   # the newest saved state, not the commit GitHub pinned when it created the run (a run created
                       # at 04:20 and started at 10:46 on 2026-12-09 began from stale state and couldn't save)
 
+      - name: Fail on purpose (test of the failure alert)
+        if: inputs.test_failure
+        run: |
+          echo "Failing on purpose to test the Discord failure alert."
+          exit 1
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Install
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt -c requirements.lock   # pinned versions (see requirements.txt)
 
       - name: Test alert
         if: inputs.test_alert
@@ -99,3 +109,23 @@ jobs:
           git commit -m "BestBot state $(date -u +%Y-%m-%dT%H:%MZ)"
           git pull --rebase --autostash
           git push
+
+      # 2026-12-09: runs started by the relay come from GitHub's bot, so GitHub emails nobody when one fails. This tells
+      # Discord instead. It uses curl and jq only, so it works even when Python or the install failed.
+      - name: Tell Discord the run failed
+        if: failure()
+        env:
+          QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IS_TEST: ${{ inputs.test_failure && 'true' || 'false' }}
+          STARTED_BY: ${{ github.event_name }} ${{ inputs.trigger }}
+        run: |
+          if [ -z "$QTR_WEBHOOK_URL" ]; then echo "No QTR_WEBHOOK_URL secret: nothing sent."; exit 0; fi
+          if [ "$IS_TEST" = "true" ]; then
+            msg="BestBot failure alert TEST: this is what you get when a check fails. Nothing is wrong. Run: $RUN_URL"
+          else
+            msg="BestBot check FAILED ($STARTED_BY). Its alerts may be missing until the next check runs. Details: $RUN_URL"
+          fi
+          code=$(jq -n --arg c "$msg" '{content: $c}' | curl -sS -o /dev/null -w "%{http_code}" \
+                 -H "Content-Type: application/json" --data-binary @- "$QTR_WEBHOOK_URL")
+          echo "Discord answered HTTP $code"

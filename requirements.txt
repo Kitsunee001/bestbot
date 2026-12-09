@@ -1,7 +1,11 @@
-numpy>=2.0
-pandas>=2.2
-scipy>=1.11
-pyyaml>=6.0
-requests>=2.31
-yfinance>=0.2.50
-curl_cffi>=0.7
+# Pinned to the versions a working hosted run installed on 2026-12-09 (Python 3.12), so a new release can't break the
+# alerts overnight. The workflows also apply requirements.lock (every package, dependencies included).
+# To upgrade (for example when Yahoo changes and yfinance needs a newer version): change the pin here and in
+# requirements.lock, push, and check that the Tests workflow and the next BestBot run pass.
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+pyyaml==6.0.4
+requests==2.34.2
+yfinance==1.8.0
+curl_cffi==0.17.1
