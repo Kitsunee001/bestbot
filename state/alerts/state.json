@@ -1,6 +1,6 @@
 {
  "btc_share": 0.0,
- "btc_checked": "2026-12-08",
+ "btc_checked": "2026-12-09",
  "us_day": "2026-12-08",
  "us_done": [
   "10:00",
@@ -26,7 +26,7 @@
  "us_model_pnl": 0.0,
  "us_halted": false,
  "alt_ETH-USD_share": 0.0,
- "alt_ETH-USD_checked": "2026-12-08",
+ "alt_ETH-USD_checked": "2026-12-09",
  "alt_XRP-USD_share": 0.0,
- "alt_XRP-USD_checked": "2026-12-08"
+ "alt_XRP-USD_checked": "2026-12-09"
 }
