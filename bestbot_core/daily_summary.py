@@ -4,6 +4,8 @@ Discord gets a message only when there is something to do, so quiet days looked 
 (BESTBOT_SCHEDULED=1) now also sends one short summary per UTC day, at its first pass at or after 21:15 UTC (after the
 US close in summer and in winter): how many US Tech 100 checks ran today, which trade alerts went out, and the crypto
 targets. It changes no signal and places no order. Turn it off with "daily_summary": false in config/bot.json.
+It also carries the strategy-health line (bestbot_core/health.py) and, when a strategy first falls past its worst
+backtest drop, sends a separate warning.
 """
 from __future__ import annotations
 
@@ -47,7 +49,7 @@ def coin_list(s: dict) -> list[tuple[str, str]]:
 
 
 def compose(st: dict, records: list[dict], now_utc: pd.Timestamp, coins: list[tuple[str, str]], trading_day: bool,
-            n_checks: int) -> tuple[str, str]:
+            n_checks: int, extra: list[str] | tuple = ()) -> tuple[str, str]:
     ny_day = str(now_utc.tz_convert(NY).date())
     us = [r for r in records if r.get("kind") in US_KINDS and r.get("pushed", True)]
     lines = []
@@ -72,13 +74,19 @@ def compose(st: dict, records: list[dict], now_utc: pd.Timestamp, coins: list[tu
             changes += 1
         parts.append(txt)
     lines.append("Crypto targets: " + ", ".join(parts) + ("." if changes else " (no change today)."))
+    lines += list(extra)
     lines.append("Nothing to do unless an alert above says so.")
     n = len(us) + changes
     title = "BestBot is running: " + ("no trade today" if n == 0 else f"{n} alert{'s' if n > 1 else ''} today")
     return title, "\n".join(lines)
 
 
-def install(A, s: dict, now=lambda: pd.Timestamp.now(tz="UTC"), out=None) -> None:
+def health_rows(s: dict) -> list[dict]:
+    from bestbot_core import health
+    return health.check(s)
+
+
+def install(A, s: dict, now=lambda: pd.Timestamp.now(tz="UTC"), out=None, checker=health_rows) -> None:
     """Wrap bot.alerts.save_state: after a pass is saved, send the day's summary once (from SEND_AFTER UTC on)."""
     save = A.save_state
     coins = coin_list(s)
@@ -91,9 +99,19 @@ def install(A, s: dict, now=lambda: pd.Timestamp.now(tz="UTC"), out=None) -> Non
             if (t.hour, t.minute) < SEND_AFTER or st.get("summary_day") == day:
                 return
             ny_day = t.tz_convert(NY).tz_localize(None).normalize()
+            from bestbot_core import health
+            extra, warn = [], []
+            try:
+                rows = checker(s)
+                extra, warn = [health.summary_line(rows)], health.new_breaches(rows, st)
+            except Exception as e:                  # missing data: the summary still goes out
+                extra = [f"Strategy health: not checked ({type(e).__name__})."]
             title, body = compose(st, records_of(A.LOG, day), t, coins, A.P.YahooMinuteFeed.trading_day(ny_day),
-                                  len(A.P.CHECKS))
-            (out or A.Alerts()).send(title, body, "daily_summary")
+                                  len(A.P.CHECKS), extra)
+            sender = out or A.Alerts()
+            sender.send(title, body, "daily_summary")
+            for r in warn:
+                sender.send(*health.warning(r), "health_warning")
             st["summary_day"] = day
             save(st)
         except KeyboardInterrupt:

@@ -68,7 +68,8 @@ def test_sent_once_a_day_from_21_15(tmp_path):
     A, saved = fake_alerts(tmp_path, [{"utc": "2026-12-08T15:35:00+00:00", "kind": "us100", "title": "US Tech 100: BUY"}])
     clock = {"t": pd.Timestamp("2026-12-08 20:35", tz="UTC")}
     out = Out()
-    DS.install(A, {"alt_coins": {"ETH-USD": 0.075, "XRP-USD": 0.075}}, now=lambda: clock["t"], out=out)
+    DS.install(A, {"alt_coins": {"ETH-USD": 0.075, "XRP-USD": 0.075}}, now=lambda: clock["t"], out=out,
+               checker=lambda s: [])
     st = dict(STATE)
     A.save_state(st)                                   # before 21:15: nothing
     assert out.sent == []
@@ -86,7 +87,7 @@ def test_sent_once_a_day_from_21_15(tmp_path):
 def test_a_failure_never_stops_the_alerts(tmp_path, capsys):
     A, saved = fake_alerts(tmp_path)
     A.P.YahooMinuteFeed.trading_day = lambda d: 1 / 0
-    DS.install(A, {}, now=lambda: TUE, out=Out())
+    DS.install(A, {}, now=lambda: TUE, out=Out(), checker=lambda s: [])
     A.save_state(dict(STATE))
     assert saved and "daily summary: not sent (ZeroDivisionError" in capsys.readouterr().out
 
