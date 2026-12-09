@@ -1,0 +1,43 @@
+# BestBot relay: on-time checks around the clock, inside GitHub (2026-12-09; user: "make the repo public and make it
+# run 24/7"). GitHub's own schedule starts runs hours late for this account, and a job holding a runner nonstop is what
+# GitHub's Actions terms forbid. So each relay run takes seconds: it starts BestBot's check (hosted.yml) when a slot is
+# due, then queues the next relay run behind an environment wait timer (relay-wait-N waits N minutes). A job waiting on
+# a wait timer holds no runner and isn't billed. Wait timers exist on public repositories only, so this repo is public.
+# tools/relay.py has the details. Restart: the cron below starts the chain again if it ever breaks (it does nothing while
+# the chain is alive). Start by hand: Actions -> BestBot relay -> Run workflow. Stop: Actions -> BestBot relay -> Disable.
+name: BestBot relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      wait:
+        description: "Environment to wait in before this run starts: relay-now, or relay-wait-N (N minutes)"
+        type: string
+        default: relay-now
+      test:
+        description: "Test: also start a BestBot check now"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 */2 * * *"          # restart if the chain ever breaks (GitHub runs it late; that's fine)
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ github.event_name == 'workflow_dispatch' && inputs.wait || 'relay-now' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: tools
+
+      - name: Relay
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAY_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
+        run: python3 tools/relay.py
