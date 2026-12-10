@@ -4,14 +4,15 @@
  "us_day": "2026-12-10",
  "us_done": [
   "10:00",
-  "10:30"
+  "10:30",
+  "11:00"
  ],
- "us_pos": 0,
+ "us_pos": -1,
  "us_close_sent": false,
  "us_info_sent": true,
- "us_entry_bar": null,
- "us_entry_sigma": null,
- "us_last_bar": 60,
+ "us_entry_bar": 90,
+ "us_entry_sigma": 0.007597143429590693,
+ "us_last_bar": 90,
  "archive_day": "2026-12-09",
  "us_model_pnl": 0.0,
  "us_halted": false,
