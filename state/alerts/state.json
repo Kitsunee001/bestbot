@@ -22,7 +22,7 @@
  "us_entry_bar": null,
  "us_entry_sigma": null,
  "us_last_bar": 360,
- "archive_day": "2026-12-10",
+ "archive_day": "2026-12-11",
  "us_model_pnl": 0.0,
  "us_halted": false,
  "alt_ETH-USD_share": 0.0,
@@ -30,5 +30,5 @@
  "alt_XRP-USD_share": 0.0,
  "alt_XRP-USD_checked": "2026-12-11",
  "health_warned": [],
- "summary_day": "2026-12-10"
+ "summary_day": "2026-12-11"
 }
