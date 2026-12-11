@@ -13,14 +13,15 @@
   "13:30",
   "14:00",
   "14:30",
-  "15:00"
+  "15:00",
+  "15:30"
  ],
  "us_pos": 1,
  "us_close_sent": false,
  "us_info_sent": true,
  "us_entry_bar": 90,
  "us_entry_sigma": 0.007940139136804216,
- "us_last_bar": 330,
+ "us_last_bar": 360,
  "archive_day": "2026-12-10",
  "us_model_pnl": 0.0,
  "us_halted": false,
