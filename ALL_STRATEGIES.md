@@ -32,6 +32,7 @@ Menu 13 (`BestBot.exe all`) shows:
 | Q8 | IBS mean reversion (close in the bottom 20% of the day's range) | 8 index CFDs | 0.07 / 0.13 / 0.55 | PROMISING | Menu 13 | about $1,000 |
 | N1 | Pre-FOMC drift: buy at the close before each scheduled Fed decision, sell before 14:00 NY on decision day (iteration 33) | US500 + US100 | 0.61 / 1.26 / 0.49; about +0.2% a trade, 8 a year | PASS, new edge | **Live alerts** since 2026-12-14 (`bestbot_core/events.py`; your US Tech 100 money, split equally) | about $26 (US100 leg) to $70 (both) |
 | N2 | Pre-holiday: buy at the close two sessions before each NYSE holiday, sell at the close of the last session before it (iteration 33) | US500, US100, US2000, US30 | 0.17 / 1.11 / 0.78; about 9 a year | PASS, new edge (weaker) | **Live alerts** since 2026-12-14 (same module) | about $50 (US2000 leg) to $140 (all four) |
+| N3 | Month-end rebalancing: when US 500 or US Tech 100 trails 7-10 year Treasuries (IEF) by more than 2% month to date, buy it at the close of the 4th-to-last session and sell at the month's last close (iteration 34, X4) | US500, US100 | 0.88 / 0.08 / 0.57; about +0.9% a trade, 2-3 a year per index; weak in 2019-22 | PASS, new edge (Holm p 0.012 over 13 families) | **Live alerts** since 2026-12-14 (same module) | about $26 (US100 leg) to $70 |
 
 **Kept by the research but not added, because they can't be traded as Capital.com CFDs or aren't strategies:**
 - **Crypto funding carry:** needs perpetual futures and spot together.
@@ -67,7 +68,7 @@ Menu 13 (`BestBot.exe all`) shows:
   - US Tech 100 brackets at 40% with the opening-gap filter (`"us100_gap_filter": true`).
 
   To go back, delete those three settings.
-- **Since 2026-12-14 (your go-ahead): Fed-day and pre-holiday alerts** (N1, N2). Alerts only, no stop-loss (as tested); `"event_alerts": false` turns them off. The Fed dates run to 2028-01-26; a warning comes 60 days before they run out.
+- **Since 2026-12-14 (your go-ahead): Fed-day, pre-holiday and month-end alerts** (N1-N3). Alerts only, no stop-loss (as tested); `"event_alerts": false` turns them off. The Fed dates run to 2028-01-26; a warning comes 60 days before they run out.
 - **Menu 13:**
   - every computed strategy's target after each close (P2–P5, Q8), with sizes for your account;
   - their paper results since 2026-12-07;

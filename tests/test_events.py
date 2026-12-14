@@ -1,4 +1,4 @@
-"""Fed-day and pre-holiday alerts (bestbot_core/events.py, 2026-12-14)."""
+"""Fed-day, pre-holiday and month-end alerts (bestbot_core/events.py, 2026-12-14)."""
 import pandas as pd
 
 from bestbot_core import events as E
@@ -14,10 +14,18 @@ class Out:
         self.sent.append((title, body, kind, extra or {}))
 
 
-def run(times, usd=1000.0, st=None):
+def closes(us500=0.0, us100=0.0, ief=0.0, last="2026-12-24", first="2026-11-30"):
+    """Daily closes with the given month-to-date moves from `first` to `last`."""
+    idx = pd.DatetimeIndex([first, last])
+    return lambda: {"US500": pd.Series([100.0, 100 * (1 + us500)], idx), "US100": pd.Series([100.0, 100 * (1 + us100)], idx),
+                    "IEF": pd.Series([100.0, 100 * (1 + ief)], idx)}
+
+
+def run(times, usd=1000.0, st=None, month=None):
     st, out = st if st is not None else {}, Out()
+    month = month or closes(last="2027-01-25", first="2026-12-31")      # flat: no month-end trade
     for t in times:
-        E.event_pass(st, out, pd.Timestamp(t, tz=E.NY), usd, levels=lambda legs: LEVELS)
+        E.event_pass(st, out, pd.Timestamp(t, tz=E.NY), usd, levels=lambda legs: LEVELS, closes=month)
     return st, out
 
 
@@ -33,7 +41,11 @@ def test_schedule_dec_2026_to_jan_2027():
     fed = got["fomc 2027-01-27"]
     assert (fed["entry"], fed["exit"], fed["sell_by"]) == (pd.Timestamp("2027-01-26"), pd.Timestamp("2027-01-27"),
                                                            13 * 60 + 59)
-    assert len(got) == 4
+    end = got["monthend 2026-12-31"]                    # 4th-to-last session in, the month's last close out
+    assert (end["entry"], end["exit"], end["sell_by"]) == (pd.Timestamp("2026-12-28"), pd.Timestamp("2026-12-31"),
+                                                           15 * 60 + 59)
+    assert got["monthend 2027-01-29"]["entry"] == pd.Timestamp("2027-01-26")
+    assert len(got) == 6
 
 
 def test_fed_day_entry_then_exit_once_each():
@@ -99,3 +111,26 @@ def test_summary_lists_event_alerts():
     rec = [{"kind": "event", "title": "Fed day: BUY US 500 + US Tech 100 before the 16:00 close", "pushed": True}]
     title, body = S.compose({}, rec, pd.Timestamp("2027-01-26 21:20", tz="UTC"), [], True, 12)
     assert title == "BestBot is running: 1 alert today" and "Fed day / pre-holiday: Fed day: BUY" in body
+
+
+def test_month_end_buys_only_the_lagging_index():
+    month = closes(us500=-0.03, us100=-0.01, ief=0.005)          # US 500 trails IEF by 3.5%, US Tech 100 by 1.5%
+    st, out = run(["2026-12-28 15:35", "2026-12-29 15:35", "2026-12-31 15:05", "2026-12-31 15:35"], month=month)
+    ends = [o for o in out.sent if o[3].get("trade") == "monthend 2026-12-31"]
+    assert [o[3]["step"] for o in ends] == ["entry", "exit"]
+    title, body = ends[0][:2]
+    assert title == "Month-end: BUY US 500 before the 16:00 close"
+    assert "US 500 -3.5%, US Tech 100 -1.5%" in body and "1/2 each" in body and "hedging" not in body
+    assert "US 500 0.07 (about $476)" in body and "iteration 34, PASS" in body
+    assert ends[1][0] == "Month-end: SELL US 500 before 16:00 New York"
+    assert st["events_legs"]["monthend 2026-12-31"] == ["US500"]
+
+
+def test_month_end_no_lag_no_alert_and_stale_data_retries():
+    st, out = run(["2026-12-28 15:35"], month=closes(us500=0.01, us100=0.0, ief=0.0))
+    assert out.sent == [] and st["events_sent"]["monthend 2026-12-31"] == "none"
+    stale = closes(us500=-0.05, last="2026-12-23")                # no close for 24 December yet
+    st, out = run(["2026-12-28 15:35"], month=stale)
+    assert out.sent == [] and "monthend 2026-12-31" not in st["events_sent"]
+    st, out = run(["2026-12-28 15:47"], st=st, month=closes(us500=-0.05))
+    assert out.sent[0][0] == "Month-end: BUY US 500 before the 16:00 close"

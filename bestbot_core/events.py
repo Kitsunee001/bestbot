@@ -1,4 +1,4 @@
-"""Fed-day and pre-holiday trade alerts (2026-12-14; the user: "add anything that would give me more of an edge").
+"""Fed-day, pre-holiday and month-end trade alerts (2026-12-14; the user: "add anything that would give me more of an edge").
 
 THE RULES. They come from quant-trend-research iteration 33 (research/new33/10_untested.py). Both are PASS as new
 edges, 2010-2026, with Capital.com costs. Sharpe for 2010-18 / 2019-22 / 2023-26:
@@ -8,7 +8,11 @@ edges, 2010-2026, with Capital.com costs. Sharpe for 2010-18 / 2019-22 / 2023-26
   PRE-HOLIDAY (Ariel 1990): buy US 500, US Tech 100, US Russell 2000 and US Wall Street 30 (a quarter each) before the
     close, two sessions before each NYSE holiday. Sell before the close of the last session before the holiday
     (13:00 on early-close days). 0.17 / 1.11 / 0.78. Worst trade: -3.4% (24 December 2018).
-  Both are in-sample results. Each trades only 8-9 times a year, so a year of paper trading can't confirm them.
+  MONTH-END (iteration 34, X4; pension-fund rebalancing): on the 4th-to-last session of each month, if an index's
+    month-to-date return (to the previous close) trails 7-10 year Treasuries (IEF) by more than 2%, buy it before
+    the close and sell at the month's last close. US 500 and US Tech 100 are checked separately (half the money
+    each). 0.88 / 0.08 / 0.57; about +0.9% a trade, 2-3 times a year per index. Worst trade: -5.2% (February 2020).
+  All are in-sample results that trade only a few times a year, so a year of paper trading can't confirm them.
 SIZE: your US Tech 100 money (account x US weight x US leverage, the same dollars as the bracket trades), split
   equally between the indices. A leg below Capital.com's minimum size is skipped, never rounded up.
 NO STOP-LOSS, as tested. Positions are held one night (more over a weekend). Capital.com charges an overnight fee on
@@ -35,7 +39,10 @@ FOMC = [pd.Timestamp(d) for d in ("2027-01-27", "2027-03-17", "2027-04-28", "202
 RULES = {"fomc": {"name": "Fed day", "legs": ("US500", "US100"), "worst": 0.0172,
                   "why": "Stocks have tended to rise in the hours before a scheduled Fed decision"},
          "holiday": {"name": "Pre-holiday", "legs": ("US500", "US100", "US2000", "US30"), "worst": 0.0342,
-                     "why": "Stocks have tended to rise on the last session before a market holiday"}}
+                     "why": "Stocks have tended to rise on the last session before a market holiday"},
+         "monthend": {"name": "Month-end", "legs": ("US500", "US100"), "worst": 0.0518, "it": 34,
+                      "why": "Stocks lag bonds this month, and pension funds tend to rebalance into stocks at month-end"}}
+LAG = -0.02                                         # month-end: the index trails IEF by more than 2% month to date
 LABEL = {"US500": "US 500", "US100": "US Tech 100", "US2000": "US Russell 2000", "US30": "US Wall Street 30 (Dow)"}
 WARN_DAYS = 60
 FOOT = "Unvalidated strategy; you place the trade yourself (BestBot sends no orders for it)."
@@ -74,7 +81,36 @@ def trades(start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:
                 c = close_minute(pre)
                 out.append({"id": f"holiday {h.date()}", "rule": "holiday", "entry": nyse.previous_session(pre),
                             "exit": pre, "sell_from": c - 30, "sell_by": c - 1})
+    for m in pd.period_range(start - pd.Timedelta(days=31), end + pd.Timedelta(days=31), freq="M"):
+        days = nyse.sessions(m.start_time, m.end_time.normalize())
+        if len(days) > 4 and start <= days[-1] <= end:
+            c = close_minute(days[-1])
+            out.append({"id": f"monthend {days[-1].date()}", "rule": "monthend", "entry": days[-4], "exit": days[-1],
+                        "sell_from": c - 30, "sell_by": c - 1})
     return sorted(out, key=lambda t: (t["entry"], t["id"]))
+
+
+def month_closes() -> dict:
+    """Yahoo daily closes: ^GSPC and ^NDX (price) and IEF (adjusted, so its monthly dividend isn't a loss)."""
+    from bestbot_core import mix_paper as MP
+    from qtr.data import download_yahoo
+    out = {leg: MP.fetch(MP.INDICES[leg][0], refresh=True) for leg in ("US500", "US100")}
+    out["IEF"] = download_yahoo("IEF", start="2025-06-01", refresh=True, cache_dir=MP.FORWARD)["close"].astype(float)
+    return out
+
+
+def monthend_legs(entry: pd.Timestamp, closes: dict) -> tuple[list[str], dict]:
+    """The indices whose month-to-date return, to the last close before `entry`, trails IEF's by more than 2%."""
+    first, prev = entry.to_period("M").start_time, nyse.previous_session(entry)
+
+    def mtd(s: pd.Series) -> float:
+        base, cur = s[s.index < first], s[s.index < entry]
+        if not len(base) or cur.index[-1] < prev:
+            raise ValueError(f"no close for {prev.date()} yet")
+        return float(cur.iloc[-1] / base.iloc[-1] - 1)
+    bond = mtd(closes["IEF"])
+    rel = {leg: mtd(closes[leg]) - bond for leg in ("US500", "US100")}
+    return [leg for leg, x in rel.items() if x < LAG], rel
 
 
 def index_levels(legs) -> dict:
@@ -89,12 +125,11 @@ def index_levels(legs) -> dict:
     return out
 
 
-def sizes(rule: str, usd: float, levels: dict) -> tuple[str, float]:
+def sizes(rule: str, usd: float, levels: dict, legs=None) -> tuple[str, float]:
     """(one line per leg in Capital.com's minimum steps, dollars actually held). Never rounds up to the minimum."""
     from bestbot_core.mix_paper import INDICES
-    legs = RULES[rule]["legs"]
-    per, parts, held = usd / len(legs), [], 0.0
-    for leg in legs:
+    per, parts, held = usd / len(RULES[rule]["legs"]), [], 0.0
+    for leg in legs or RULES[rule]["legs"]:
         lot, level = INDICES[leg][1], levels.get(leg)
         if level is None:
             parts.append(f"{LABEL[leg]} about ${per:,.0f} (price not available: size it yourself)")
@@ -108,51 +143,70 @@ def sizes(rule: str, usd: float, levels: dict) -> tuple[str, float]:
     return "; ".join(parts), held
 
 
-def entry_message(t: dict, usd: float, levels: dict) -> tuple[str, str]:
+def entry_message(t: dict, usd: float, levels: dict, legs=None, note: str = "") -> tuple[str, str]:
     r = RULES[t["rule"]]
-    c, legs = close_minute(t["entry"]), " + ".join(LABEL[x] for x in r["legs"])
-    size, held = sizes(t["rule"], usd, levels)
+    legs = list(legs or r["legs"])
+    c, names = close_minute(t["entry"]), " + ".join(LABEL[x] for x in legs)
+    size, held = sizes(t["rule"], usd, levels, legs)
     nights = (t["exit"] - t["entry"]).days
     when = "tomorrow" if nights == 1 else f"on {t['exit']:%A %d %B}"
     sell = (f"Sell {when} before {hhmm(t['sell_by'] + 1)} New York ({paris(t['exit'], t['sell_by'] + 1)} Paris)"
-            + (", when the Fed's statement comes out" if t["rule"] == "fomc" else ", the close"))
+            + (", when the Fed's statement comes out" if t["rule"] == "fomc" else ", the close")
+            + (" of the month's last session" if t["rule"] == "monthend" else ""))
     worst = (f"No stop-loss, as tested: the worst trade since 2010 lost {r['worst']:.1%}, about "
              f"${held * r['worst']:,.2f} at this size." if held else "No stop-loss, as tested.")
     hedge = (" Before you sell, a US Tech 100 bracket SELL alert would close this buy unless Capital.com's hedging "
-             "mode is on (your CFD account, Trade Options)." if close_minute(t["exit"]) == 16 * 60 else "")
+             "mode is on (your CFD account, Trade Options)."
+             if close_minute(t["exit"]) == 16 * 60 and "US100" in legs else "")
     first = "Close any US Tech 100 bracket trade still open first (it ends at the close anyway). "
-    title = f"{r['name']}: BUY {legs} before the {hhmm(c)} close"
-    body = (f"{r['why']} (iteration 33, PASS). Buy before {hhmm(c)} New York today ({paris(t['entry'], c)} Paris). {first}"
-            f"{sell}; BestBot will remind you. Size (your US Tech 100 money, ${usd:,.0f}, split equally): {size}. "
+    title = f"{r['name']}: BUY {names} before the {hhmm(c)} close"
+    split = "split equally" if len(r["legs"]) == len(legs) else f"1/{len(r['legs'])} each"
+    body = (f"{r['why']}{note} (iteration {r.get('it', 33)}, PASS). Buy before {hhmm(c)} New York today ({paris(t['entry'], c)} Paris). {first}"
+            f"{sell}; BestBot will remind you. Size (your US Tech 100 money, ${usd:,.0f}, {split}): {size}. "
             f"{worst} Held {nights} night{'s' if nights > 1 else ''}: about 0.02% of the position a night in "
             f"overnight fees if your index leverage is above 1:1, nothing at 1:1.{hedge} {FOOT}")
     return title, body
 
 
-def exit_message(t: dict, now_minute: int, today: pd.Timestamp) -> tuple[str, str]:
+def exit_message(t: dict, now_minute: int, today: pd.Timestamp, legs=None) -> tuple[str, str]:
     r = RULES[t["rule"]]
-    legs = " + ".join(LABEL[x] for x in r["legs"])
+    legs = " + ".join(LABEL[x] for x in (legs or r["legs"]))
     late = today > t["exit"] or now_minute > t["sell_by"]
     by = f"{hhmm(t['sell_by'] + 1)} New York ({paris(t['exit'], t['sell_by'] + 1)} Paris)"
     if late:
         return (f"{r['name']}: SELL {legs} now (this reminder is late)",
                 f"The planned exit was before {by} on {t['exit'].date()}. Close the positions you bought on "
                 f"{t['entry'].date()} for this trade now. {FOOT}")
-    why = "the Fed's statement comes at 14:00" if t["rule"] == "fomc" else "the market closes for the holiday"
+    why = {"fomc": "the Fed's statement comes at 14:00", "holiday": "the market closes for the holiday",
+           "monthend": "the month ends"}[t["rule"]]
     return (f"{r['name']}: SELL {legs} before {hhmm(t['sell_by'] + 1)} New York",
             f"Close the positions you bought on {t['entry'].date()} for this trade before {by}; {why}. {FOOT}")
 
 
-def event_pass(st: dict, out, now_ny: pd.Timestamp, usd: float, levels=index_levels) -> None:
+def event_pass(st: dict, out, now_ny: pd.Timestamp, usd: float, levels=index_levels, closes=month_closes) -> None:
     now = now_ny.tz_localize(None) if now_ny.tzinfo is not None else now_ny
     today, minute = now.normalize(), now.hour * 60 + now.minute
-    sent = st.setdefault("events_sent", {})                 # trade id -> "entry", "exit" or "missed"
+    sent = st.setdefault("events_sent", {})                 # trade id -> "entry", "exit", "missed" or "none"
+    held = st.setdefault("events_legs", {})                 # trade id -> the legs bought (month-end only)
     for t in trades(today - pd.Timedelta(days=10), today + pd.Timedelta(days=10)):
         state = sent.get(t["id"])
         if state is None and today == t["entry"]:
             c = close_minute(today)
             if c - 30 <= minute < c:
-                title, body = entry_message(t, usd, levels(RULES[t["rule"]]["legs"]))
+                legs, note = None, ""
+                if t["rule"] == "monthend":
+                    try:
+                        legs, rel = monthend_legs(today, closes())
+                    except Exception as e:                  # data not there yet: the next check retries
+                        print(f"  Month-end: signal not available ({type(e).__name__}: {e}); retrying.", flush=True)
+                        continue
+                    lag = ", ".join(f"{LABEL[k]} {v:+.1%}" for k, v in rel.items())
+                    if not legs:
+                        sent[t["id"]] = "none"
+                        print(f"  Month-end: no trade this month (month to date against IEF: {lag}).", flush=True)
+                        continue
+                    note, held[t["id"]] = f" (month to date against IEF: {lag})", legs
+                title, body = entry_message(t, usd, levels(legs or RULES[t["rule"]]["legs"]), legs, note)
                 out.send(title, body, "event", {"trade": t["id"], "step": "entry"})
                 sent[t["id"]] = "entry"
             elif minute >= c:                              # entering after the close isn't the tested trade
@@ -161,11 +215,12 @@ def event_pass(st: dict, out, now_ny: pd.Timestamp, usd: float, levels=index_lev
         elif state is None and today > t["entry"]:
             sent[t["id"]] = "missed"
         elif state == "entry" and (today > t["exit"] or (today == t["exit"] and minute >= t["sell_from"])):
-            out.send(*exit_message(t, minute, today), "event", {"trade": t["id"], "step": "exit"})
+            out.send(*exit_message(t, minute, today, held.get(t["id"])), "event", {"trade": t["id"], "step": "exit"})
             sent[t["id"]] = "exit"
     old = str((today - pd.Timedelta(days=40)).date())
-    for k in [k for k in sent if k.split()[-1] < old]:
-        del sent[k]
+    for d in (sent, held):
+        for k in [k for k in d if k.split()[-1] < old]:
+            del d[k]
     last = FOMC[-1]
     if (last - today).days <= WARN_DAYS and st.get("events_fed_warned") != str(last.date()):
         out.send("BestBot: the Fed dates run out soon",
@@ -175,7 +230,7 @@ def event_pass(st: dict, out, now_ny: pd.Timestamp, usd: float, levels=index_lev
 
 
 def wrap_us_pass(A, s: dict, pass_fn=event_pass) -> None:
-    """Check the Fed-day and pre-holiday trades before each US Tech 100 pass (bot.alerts stays unchanged)."""
+    """Check the Fed-day, pre-holiday and month-end trades before each US Tech 100 pass (bot.alerts unchanged)."""
     if not enabled():
         return
     us_pass = A.us100_pass
