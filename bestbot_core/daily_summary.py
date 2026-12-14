@@ -74,9 +74,12 @@ def compose(st: dict, records: list[dict], now_utc: pd.Timestamp, coins: list[tu
             changes += 1
         parts.append(txt)
     lines.append("Crypto targets: " + ", ".join(parts) + ("." if changes else " (no change today)."))
+    ev = [r for r in records if r.get("kind") == "event" and r.get("pushed", True)]
+    if ev:
+        lines.append("Fed day / pre-holiday: " + "; ".join(r.get("title", "?") for r in ev) + ".")
     lines += list(extra)
     lines.append("Nothing to do unless an alert above says so.")
-    n = len(us) + changes
+    n = len(us) + changes + len(ev)
     title = "BestBot is running: " + ("no trade today" if n == 0 else f"{n} alert{'s' if n > 1 else ''} today")
     return title, "\n".join(lines)
 

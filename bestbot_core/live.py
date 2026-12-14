@@ -400,6 +400,8 @@ def run(argv: list[str], execute: bool = False) -> None:
             from bestbot_core import brackets
             A.us100_pass = brackets.make_pass(s, s["us100_target_r"])
             print(f"US Tech 100 trades come with a stop-loss and a 1:{s['us100_target_r']:g} take-profit.", flush=True)
+        from bestbot_core import events                 # Fed-day and pre-holiday trades (iteration 33, 2026-12-14)
+        events.wrap_us_pass(A, s)
         A.main(["--btc-usd", f"{s['btc_usd']:.2f}", "--us100-usd", f"{s['us100_usd']:.2f}", *args])
     except SystemExit as e:                         # the copied alerts name TradeBot.exe in their messages
         if isinstance(e.code, str):

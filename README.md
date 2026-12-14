@@ -120,6 +120,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
   - `btc_leverage` (optional): replaces the profile's bitcoin leverage. It's `1` since 2026-12-07; delete the line to use the profile's own;
   - `us100_gap_filter` (optional, off): `true` alerts a US Tech 100 trade only when the opening gap points its way by more than 0.12% (iteration 26a's rule; about 60% of trades kept). It's part of BESTBOT+ in `ALL_STRATEGIES.md`;
+  - `event_alerts` (optional, on): Fed-day and pre-holiday trade alerts (`bestbot_core/events.py`, iteration 33): buy US indices at the close before a scheduled Fed decision or a market holiday, sell the next day; alerts only, sized from your US Tech 100 money; `false` turns them off;
   - `daily_summary` (optional, on): the hosted copy sends one "BestBot is running" message a day after 21:15 UTC, with the US Tech 100 checks done, the alerts sent and the crypto targets; `false` turns it off;
   - `account_usd`: the money the bot plans with. Position sizes are the account × weight × leverage.
 - **`config\capital.json`:**

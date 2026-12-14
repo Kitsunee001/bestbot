@@ -30,6 +30,8 @@ Menu 13 (`BestBot.exe all`) shows:
 | Q6 | VWAP reclaim | US100 | 0.22 / 0.48 / 0.43 | PROMISING | Backtest only | |
 | Q7 | Opening gap continuation | US100 | 0.37 / 0.11 / 0.15 | PROMISING | Backtest only | |
 | Q8 | IBS mean reversion (close in the bottom 20% of the day's range) | 8 index CFDs | 0.07 / 0.13 / 0.55 | PROMISING | Menu 13 | about $1,000 |
+| N1 | Pre-FOMC drift: buy at the close before each scheduled Fed decision, sell before 14:00 NY on decision day (iteration 33) | US500 + US100 | 0.61 / 1.26 / 0.49; about +0.2% a trade, 8 a year | PASS, new edge | **Live alerts** since 2026-12-14 (`bestbot_core/events.py`; your US Tech 100 money, split equally) | about $26 (US100 leg) to $70 (both) |
+| N2 | Pre-holiday: buy at the close two sessions before each NYSE holiday, sell at the close of the last session before it (iteration 33) | US500, US100, US2000, US30 | 0.17 / 1.11 / 0.78; about 9 a year | PASS, new edge (weaker) | **Live alerts** since 2026-12-14 (same module) | about $50 (US2000 leg) to $140 (all four) |
 
 **Kept by the research but not added, because they can't be traded as Capital.com CFDs or aren't strategies:**
 - **Crypto funding carry:** needs perpetual futures and spot together.
@@ -65,6 +67,7 @@ Menu 13 (`BestBot.exe all`) shows:
   - US Tech 100 brackets at 40% with the opening-gap filter (`"us100_gap_filter": true`).
 
   To go back, delete those three settings.
+- **Since 2026-12-14 (your go-ahead): Fed-day and pre-holiday alerts** (N1, N2). Alerts only, no stop-loss (as tested); `"event_alerts": false` turns them off. The Fed dates run to 2028-01-26; a warning comes 60 days before they run out.
 - **Menu 13:**
   - every computed strategy's target after each close (P2–P5, Q8), with sizes for your account;
   - their paper results since 2026-12-07;
