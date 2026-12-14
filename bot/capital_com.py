@@ -76,6 +76,7 @@ from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "capital.json"
 STATE = ROOT / "state" / "capital"
+PORTFOLIO_HALT = ROOT / "state" / "portfolio_halt.json"   # BestBot's portfolio halt (bestbot_core/portfolio_risk.py)
 ORDER_LOG = ROOT / "logs" / "capital" / "orders.jsonl"
 URLS = {"live": "https://api-capital.backend-capital.com", "demo": "https://demo-api-capital.backend-capital.com"}
 CRED_ENV = ("CAPITAL_API_KEY", "CAPITAL_IDENTIFIER", "CAPITAL_API_PASSWORD")
@@ -564,6 +565,10 @@ class Executor:
             return s[0] == "OPEN" and not remainder
 
         notes = []
+        if any(adds_risk(s) for s in steps) and PORTFOLIO_HALT.exists():
+            print(f"  {name}: no new position: the portfolio halt is on ({PORTFOLIO_HALT}). Exits still go through; "
+                  "delete that file to resume.")
+            steps = [s for s in steps if not adds_risk(s)]
         if any(adds_risk(s) for s in steps):
             day = self.daily_result()
             if day["hit"]:
@@ -614,7 +619,7 @@ class Executor:
             if i in risk_of and math.isfinite(risk_of[i]):
                 row["risk_usd"] = round(risk_of[i], 4)
             accepted = c.get("dealStatus") == "ACCEPTED"
-            check = self._verify_stop(c, direction, size, lot, stop_pts, mid) if kind == "OPEN" and accepted and stop_pts \
+            check = self._verify_stop(c, direction, size, lot, stop_pts, mid, tp_pts) if kind == "OPEN" and accepted and stop_pts \
                 else None
             if check:
                 row.update(check)
@@ -631,6 +636,16 @@ class Executor:
                                           f"${check.get('risk_usd_actual', 0):,.2f}, ABOVE your limit",
                         }.get(check["stop_check"], f". {check.get('stop_note', 'The stop-loss could not be read back')}: "
                                                    f"check in the app that it shows near {check.get('stopLevel_expected')}")
+            if check and check.get("tp_check") in ("missing", "differs", "unread"):
+                tp_msg = {"missing": "Capital.com shows NO take-profit on it",
+                          "differs": f"its take-profit is at {check.get('profitLevel')}",
+                          "unread": "the take-profit couldn't be read back"}[check["tp_check"]]
+                msg += (f"; {tp_msg}: set it in the app near {check.get('profitLevel_expected')}"
+                        if check["tp_check"] != "unread" else f"; {tp_msg}: check it shows near "
+                        f"{check.get('profitLevel_expected')}")
+                if check["tp_check"] != "unread":
+                    self.alert(f"{name}: take-profit {check['tp_check']}", f"{epic} {direction} {size:g}: {tp_msg}. "
+                               f"Set it in the Capital.com app near {check.get('profitLevel_expected')}.")
             print(msg)
             if not accepted:
                 print("  The order was not accepted; stopping here. Check Capital.com.")
@@ -667,9 +682,11 @@ class Executor:
                **({"stopDistance": stop_pts} if stop_pts else {}), **({"profitDistance": tp_pts} if tp_pts else {})}
         return row, c
 
-    def _verify_stop(self, c: dict, direction: str, size: float, lot: float, stop_pts: float, mid: float) -> dict:
-        """Reads back the stop-loss resting on a new position and checks its worst case against the limit. The
-        confirmation doesn't carry the stop level, so the position itself is read."""
+    def _verify_stop(self, c: dict, direction: str, size: float, lot: float, stop_pts: float, mid: float,
+                     tp_pts: float | None = None) -> dict:
+        """Reads back the stop-loss resting on a new position and checks its worst case against the limit; with
+        tp_pts, also the take-profit (2026-12-14): "ok", "missing", "differs" (more than 5% of its distance away) or
+        "unread". The confirmation doesn't carry these levels, so the position itself is read."""
         deal = next((a.get("dealId") for a in (c.get("affectedDeals") or []) if a.get("status") == "OPENED"),
                     None) or c.get("dealId")
         sign = 1.0 if direction == "BUY" else -1.0
@@ -693,6 +710,11 @@ class Executor:
                "stop_check": "over the limit" if limit > 0 and risk > limit + 1e-9 else "ok"}
         if pos.get("profitLevel") is not None:
             res["profitLevel"] = pos.get("profitLevel")
+        if tp_pts:
+            res["profitLevel_expected"] = round(fill + sign * tp_pts, 8)
+            got = pos.get("profitLevel")
+            res["tp_check"] = ("unread" if "profitLevel" not in pos else "missing" if got is None else
+                               "ok" if abs(float(got) - res["profitLevel_expected"]) <= 0.05 * tp_pts else "differs")
         return res
 
     def _offer_close(self, name: str, epic: str, check: dict, row: dict, lot: float, mid: float) -> None:

@@ -341,6 +341,27 @@ def release() -> None:
         pass
 
 
+def run_record(started: datetime, error: BaseException | None, log: Path = ROOT / "logs" / "runs.jsonl") -> None:
+    """logs/runs.jsonl: the run's id, start and end, the US Tech 100 checks done today, the last bitcoin bar used,
+    the alerts sent in the run, and its error if any."""
+    try:
+        from bot import alerts as A
+        st = A.load_state()
+        sent = [json.loads(x) for x in A.LOG.read_text().splitlines()[-50:]] if A.LOG.exists() else []
+        sent = [r.get("kind") for r in sent if r.get("utc", "") >= started.isoformat(timespec="seconds")]
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as f:
+            f.write(json.dumps({"run_id": os.environ.get("GITHUB_RUN_ID"), "start": started.isoformat(timespec="seconds"),
+                                "end": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                "us_checks_today": len(st.get("us_done", [])), "us_day": st.get("us_day"),
+                                "btc_checked": st.get("btc_checked"), "alerts": sent,
+                                "halt": bool(st.get("portfolio_breached")),
+                                "error": None if error is None or isinstance(error, SystemExit) and not error.code
+                                else f"{type(error).__name__}: {error}"}) + "\n")
+    except Exception as e:                              # the record never breaks a run
+        print(f"  run record not written ({type(e).__name__}: {e})", flush=True)
+
+
 def run(argv: list[str], execute: bool = False) -> None:
     from bot import alerts as A
     args, profile, account = [], None, None
@@ -359,6 +380,7 @@ def run(argv: list[str], execute: bool = False) -> None:
                              "sends alerts. Run 'execute' from BestBot.exe on your PC instead.")
         args.append("--execute")
     scheduled = os.environ.get("BESTBOT_SCHEDULED") == "1"
+    started = datetime.now(timezone.utc)
     if scheduled:                                   # GitHub Actions: short runs, one at a time by the workflow itself
         import pandas as pd
         A.LATE = pd.Timedelta(minutes=SCHEDULED_LATE_MIN)
@@ -402,6 +424,12 @@ def run(argv: list[str], execute: bool = False) -> None:
             print(f"US Tech 100 trades come with a stop-loss and a 1:{s['us100_target_r']:g} take-profit.", flush=True)
         from bestbot_core import events                 # Fed-day and pre-holiday trades (iteration 33, 2026-12-14)
         events.wrap_us_pass(A, s)
+        from bestbot_core import data_quality, portfolio_risk   # the brief's data gate and portfolio halt (2026-12-14)
+        data_quality.wrap(A, s)
+        portfolio_risk.guard_alerts(A)
+        if portfolio_risk.halted():
+            print(f"PORTFOLIO HALT ON: {portfolio_risk.halted()['reason']}. Entry alerts are marked; delete "
+                  "state/portfolio_halt.json to resume.", flush=True)
         A.main(["--btc-usd", f"{s['btc_usd']:.2f}", "--us100-usd", f"{s['us100_usd']:.2f}", *args])
     except SystemExit as e:                         # the copied alerts name TradeBot.exe in their messages
         if isinstance(e.code, str):
@@ -409,3 +437,5 @@ def run(argv: list[str], execute: bool = False) -> None:
         raise
     finally:
         release()
+        if scheduled:                                   # one record per hosted run (2026-12-14)
+            run_record(started, sys.exc_info()[1])

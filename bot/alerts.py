@@ -229,7 +229,9 @@ def load_state() -> dict:
 
 def save_state(st: dict) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, indent=1))
+    tmp = STATE.with_suffix(".tmp")                   # write then swap: a crash mid-save never leaves half a file
+    tmp.write_text(json.dumps(st, indent=1))
+    os.replace(tmp, STATE)
 
 
 # =============================================================================== optional execution on Capital.com

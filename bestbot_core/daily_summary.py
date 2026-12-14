@@ -109,6 +109,11 @@ def install(A, s: dict, now=lambda: pd.Timestamp.now(tz="UTC"), out=None, checke
                 extra, warn = [health.summary_line(rows)], health.new_breaches(rows, st)
             except Exception as e:                  # missing data: the summary still goes out
                 extra = [f"Strategy health: not checked ({type(e).__name__})."]
+            try:                                    # the portfolio halt check (2026-12-14)
+                from bestbot_core import portfolio_risk
+                extra.append(portfolio_risk.evaluate(s, st, out or A.Alerts(), t))
+            except Exception as e:
+                extra.append(f"Portfolio check: not done ({type(e).__name__}).")
             try:                                    # the 15:30 exit paper test (2026-12-14)
                 from bestbot_core import flat1530_paper
                 extra.append(flat1530_paper.summary_line())

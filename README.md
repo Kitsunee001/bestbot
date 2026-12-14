@@ -50,6 +50,7 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | 12 | Paper test since 2026-12-07: 60% volatility-managed index basket + 40% bitcoin trend, both at 1:1. Paper only. |
 | 13 | Every strategy that worked (iterations 1–31): the combined backtest, each strategy's target after the close, and paper results since 2026-12-07. See `ALL_STRATEGIES.md`. Paper and research only. |
 | 14 | Paper test since 2026-12-15: US Tech 100 brackets out at 15:30 instead of 16:00 (iteration 34's lead). The live exit moves only if, on 2027-12-15, 15:30 made more over the year with no deeper worst drop. It's also a line in the daily summary. Paper only. |
+| 15 | Portfolio risk: correlations over 20/60/90 days, exposure and worst cases at today's targets, each market's share of the risk, and the portfolio halt. `BestBot halt-reset` removes a halt. |
 
 **Commands, for shortcuts and servers:** `BestBot.exe alerts | execute | paper | report | settings | capital | performance | leverage | mix | check`. From the source folder, `python bestbot.py <command>` does the same, and `python bestbot.py backtest` re-runs the backtest.
 
@@ -121,6 +122,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
   - `btc_leverage` (optional): replaces the profile's bitcoin leverage. It's `1` since 2026-12-07; delete the line to use the profile's own;
   - `us100_gap_filter` (optional, off): `true` alerts a US Tech 100 trade only when the opening gap points its way by more than 0.12% (iteration 26a's rule; about 60% of trades kept). It's part of BESTBOT+ in `ALL_STRATEGIES.md`;
+  - `portfolio_limits` (optional): the portfolio halt's limits, default `{"daily_loss": 0.07, "week_loss": 0.11, "drawdown": 0.19}` (beyond BESTBOT+'s worst backtest day, week and drop). On a breach, entry alerts are marked HALT and `--execute` refuses orders that add risk, until you delete `state/portfolio_halt.json` (on GitHub for the hosted copy) or run `BestBot halt-reset`. Price data that fails the checks of `bestbot_core/data_quality.py` blocks new trades until it's clean;
   - `event_alerts` (optional, on): Fed-day, pre-holiday and month-end trade alerts (`bestbot_core/events.py`, iterations 33-34): buy US indices at the close before a scheduled Fed decision or a market holiday (sell the next day), or for the month's last 3 sessions when they trail Treasuries by more than 2% month to date; alerts only, sized from your US Tech 100 money; `false` turns them off;
   - `daily_summary` (optional, on): the hosted copy sends one "BestBot is running" message a day after 21:15 UTC, with the US Tech 100 checks done, the alerts sent and the crypto targets; `false` turns it off;
   - `account_usd`: the money the bot plans with. Position sizes are the account × weight × leverage.

@@ -57,8 +57,9 @@ class Broker:
     """A fake Capital.com: positions, quotes, fills with a chosen slippage, stops read back, transactions."""
     env_name = "demo"
 
-    def __init__(self, equity=100.0, slip=0.0, stop_back="echo", held=None, txs=None):
+    def __init__(self, equity=100.0, slip=0.0, stop_back="echo", held=None, txs=None, tp_back=None):
         self.eq, self.slip, self.stop_back, self.held, self.txs = equity, slip, stop_back, held or [], txs or []
+        self.tp_back, self.last_tp = tp_back, {}
         self.opened, self.closed, self.n = [], [], 0
         self.last_stop = {}
 
@@ -86,6 +87,8 @@ class Broker:
         deal = f"D{self.n}"
         if stop_distance:
             self.last_stop[deal] = level - stop_distance if direction == "BUY" else level + stop_distance
+        if profit_distance:
+            self.last_tp[deal] = level + profit_distance if direction == "BUY" else level - profit_distance
         return {"dealStatus": "ACCEPTED", "dealReference": f"o_{self.n}", "dealId": deal, "level": level,
                 "date": "2026-12-08T10:00:00.250", "affectedDeals": [{"dealId": deal, "status": "OPENED"}]}
 
@@ -101,6 +104,12 @@ class Broker:
             pos["stopLevel"] = None
         elif self.stop_back == "far":
             pos["stopLevel"] = self.last_stop.get(deal_id, 0.0) - 2000.0
+        if self.tp_back == "echo":
+            pos["profitLevel"] = self.last_tp.get(deal_id)
+        elif self.tp_back == "missing":
+            pos["profitLevel"] = None
+        elif self.tp_back == "off":
+            pos["profitLevel"] = self.last_tp.get(deal_id, 0.0) + 500.0
         return {"position": pos}
 
     def transactions(self, start, end, kind=None):
@@ -405,3 +414,26 @@ def test_webhook_failures_are_reported_without_the_url(monkeypatch, capsys):
     n.send("WARNING", "title", "body")
     seen = capsys.readouterr()
     assert n.last_error == "ConnectionError" and "SECRET" not in seen.out + seen.err
+
+
+def test_take_profit_is_read_back_and_flagged(tmp_path):
+    for mode, want in (("echo", "ok"), ("missing", "missing"), ("off", "differs"), (None, "unread")):
+        broker = Broker(tp_back=mode)
+        ex, asked, alerts = executor(tmp_path / mode.__str__(), broker)
+        ex.target("US Tech 100 momentum", "US100", 0.001, 25000.0, dict(RULES), "entry", stop_frac=0.005,
+                  profit_frac=0.015)
+        r = rows(tmp_path / mode.__str__())[-1]
+        assert r["tp_check"] == want and r["profitLevel_expected"] == pytest.approx(25001.0 + 375.0)
+        assert bool(alerts) == (want in ("missing", "differs"))       # the phone hears about a missing or wrong one
+        assert r["stop_check"] == "ok"                                 # the stop-loss check is unchanged
+
+
+def test_portfolio_halt_blocks_new_risk_but_not_exits(tmp_path, monkeypatch):
+    monkeypatch.setattr(CC, "PORTFOLIO_HALT", tmp_path / "portfolio_halt.json")
+    CC.PORTFOLIO_HALT.write_text("{}")
+    broker = Broker(held=[("US100", "D9", "BUY", 0.002)])
+    ex, asked, _ = executor(tmp_path, broker)
+    ex.target("US Tech 100 momentum", "US100", 0.004, 25000.0, dict(RULES), "add", stop_frac=0.005)
+    assert broker.opened == [] and asked == []                     # adding risk: refused before asking
+    ex.target("US Tech 100 momentum", "US100", 0.0, 25000.0, dict(RULES), "exit")
+    assert broker.closed == ["D9"]                                 # the exit goes through
