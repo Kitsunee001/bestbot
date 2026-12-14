@@ -112,14 +112,18 @@ def us_trades(d, inp, stop_k: float | None = None, margin_dist: float = np.inf, 
 
 
 def us_bracket_trades(d, inp, target_r: float, stop_k: float = 1.0, margin_dist: float = np.inf,
-                      cost: float = US_COST, slip: float = US_SLIP, gap_min: float | None = None) -> list[list[float]]:
+                      cost: float = US_COST, slip: float = US_SLIP, gap_min: float | None = None,
+                      last_bar: int | None = None) -> list[list[float]]:
     """Per session, the net return of each set-and-forget bracket trade at 1x (iteration 25's us_bracket): entries
     by the noise-boundary rule when flat, exits only at the stop (stop_k x sigma, or the margin stop-out if nearer),
     the target (target_r x the stop distance) or the close. gap_min (2026-12-09, default None = off): the live
-    opening-gap filter of brackets.US100Bracket, an entry only when the opening gap points its way by more."""
+    opening-gap filter of brackets.US100Bracket, an entry only when the opening gap points its way by more.
+    last_bar (2026-12-14, default None = the close): flat at that bar's close, with no entry filling at or after it
+    (359 = out at 15:30, the paper test of bestbot_core/flat1530_paper.py)."""
     sigma, tw, top, bot = inp
     n = d.C.shape[1]
-    checks = list(range(29, n - 30, 30))
+    end = n - 1 if last_bar is None else last_bar
+    checks = [k for k in range(29, n - 30, 30) if k + 1 < end]
     out = []
     for i in range(len(d)):
         trades = []
@@ -164,18 +168,18 @@ def us_bracket_trades(d, inp, target_r: float, stop_k: float = 1.0, margin_dist:
                     tgt = entry * (1 + pos * target_r * dist)
             last = k + 1
         if pos != 0:
-            px = scan(last, n - 1)
-            px = C[-1] if px is None else px
+            px = scan(last, end)
+            px = C[end] if px is None else px
             trades.append(pos * (px / entry - 1) - 2 * cost)
     return out
 
 
 def us_daily(d, inp, leverage: float = 1.0, stop_k: float | None = None, target_r: float | None = None,
-             gap_min: float | None = None) -> pd.Series:
+             gap_min: float | None = None, last_bar: int | None = None) -> pd.Series:
     """Daily return of the US sleeve at a leverage, with margin stop-outs (none at 1x: a 50% intraday move). With
     target_r, the set-and-forget bracket version (iteration 25)."""
     margin = 0.5 / leverage if leverage > 1 else np.inf
-    trades = (us_bracket_trades(d, inp, target_r, stop_k or 1.0, margin, gap_min=gap_min) if target_r
+    trades = (us_bracket_trades(d, inp, target_r, stop_k or 1.0, margin, gap_min=gap_min, last_bar=last_bar) if target_r
               else us_trades(d, inp, stop_k, margin))
     m = [np.prod([max(1.0 + leverage * r, 0.0) for r in t]) if t else 1.0 for t in trades]
     return pd.Series(np.array(m) - 1.0, index=pd.DatetimeIndex(d.dates))

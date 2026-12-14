@@ -74,4 +74,5 @@ Menu 13 (`BestBot.exe all`) shows:
   - their paper results since 2026-12-07;
   - this backtest.
 - **Menus 11 and 12:** the bitcoin 1:1 vs 2:1 paper comparison and the 60/40 paper mix.
+- **Menu 14 (since 2026-12-15):** paper test of US Tech 100 brackets out at 15:30 instead of 16:00. In iteration 34 it was better in every period but wasn't the pre-registered pick. The decision is on 2027-12-15; live is unchanged until then.
 - **Research:** the code and data are in `quant-trend-research/research/allin31/` (backtest) and `results/allin31/`.

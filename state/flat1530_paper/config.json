@@ -1,0 +1,10 @@
+{
+ "start": "2026-12-15",
+ "reviews": [
+  "2027-06-15",
+  "2027-12-15"
+ ],
+ "last_bar": 359,
+ "fingerprint": "e6e05997cd37ea57",
+ "rule": "on 2027-12-15 switch the live exit to 15:30 only if 15:30 made more over the year and its worst drop was no deeper; otherwise 16:00 stays"
+}

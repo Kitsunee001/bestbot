@@ -49,6 +49,7 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | 11 | Bitcoin at 1:1 vs 2:1 on paper since 2026-12-07, with Capital.com's overnight fee. Paper only: your live settings don't change. |
 | 12 | Paper test since 2026-12-07: 60% volatility-managed index basket + 40% bitcoin trend, both at 1:1. Paper only. |
 | 13 | Every strategy that worked (iterations 1–31): the combined backtest, each strategy's target after the close, and paper results since 2026-12-07. See `ALL_STRATEGIES.md`. Paper and research only. |
+| 14 | Paper test since 2026-12-15: US Tech 100 brackets out at 15:30 instead of 16:00 (iteration 34's lead). The live exit moves only if, on 2027-12-15, 15:30 made more over the year with no deeper worst drop. It's also a line in the daily summary. Paper only. |
 
 **Commands, for shortcuts and servers:** `BestBot.exe alerts | execute | paper | report | settings | capital | performance | leverage | mix | check`. From the source folder, `python bestbot.py <command>` does the same, and `python bestbot.py backtest` re-runs the backtest.
 
