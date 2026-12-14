@@ -3,14 +3,15 @@
  "btc_checked": "2026-12-14",
  "us_day": "2026-12-14",
  "us_done": [
-  "10:00"
+  "10:00",
+  "10:30"
  ],
  "us_pos": 1,
  "us_close_sent": false,
  "us_info_sent": true,
  "us_entry_bar": 30,
  "us_entry_sigma": 0.004980907026578504,
- "us_last_bar": 30,
+ "us_last_bar": 60,
  "archive_day": "2026-12-13",
  "us_model_pnl": 0.0,
  "us_halted": false,
