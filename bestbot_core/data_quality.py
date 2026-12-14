@@ -99,9 +99,8 @@ class GuardedFeed:
         return getattr(self._feed, name)
 
     def ready(self, s, date, bar):
-        ok = self._feed.ready(s, date, bar)
-        if not ok or not self._feed.trading_day(date):
-            return ok
+        if not self._feed.ready(s, date, bar):          # the passes call this only on full trading days
+            return False
         O, H, L, C = self._feed.today(s, date)
         try:
             pc = self._feed.prev_close(s, date)
