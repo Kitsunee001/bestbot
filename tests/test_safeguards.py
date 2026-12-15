@@ -437,3 +437,41 @@ def test_portfolio_halt_blocks_new_risk_but_not_exits(tmp_path, monkeypatch):
     assert broker.opened == [] and asked == []                     # adding risk: refused before asking
     ex.target("US Tech 100 momentum", "US100", 0.0, 25000.0, dict(RULES), "exit")
     assert broker.closed == ["D9"]                                 # the exit goes through
+
+
+# =============================================================================== automatic trading (2026-12-15)
+def test_a_target_below_one_step_sells_the_step_held(tmp_path):
+    """$4 of bitcoin wanted, one 0.0001 step ($4.30) held: rounded down, the target is no bitcoin, so it sells, even
+    with your $5 rebalance band (the alerts say "hold none (sell any you have)")."""
+    broker = Broker(held=[("BTCUSD", "B1", "BUY", 0.0001)])
+    ex, _, _ = executor(tmp_path, broker, rebalance_min_usd=5.0)
+    ex.target("Bitcoin trend", "BTCUSD", 4.0 / 43000.0, 43000.0, dict(BTC_RULES), "target 44%")
+    assert broker.closed == ["B1"] and broker.opened == []
+    broker.held = [("BTCUSD", "B2", "BUY", 0.0001)]                        # $5 wanted rounds to the step held: no order
+    assert ex.target("Bitcoin trend", "BTCUSD", 5.0 / 43000.0, 43000.0, dict(BTC_RULES), "target 56%") == []
+
+
+def test_auto_trade_sends_without_asking_and_reports_every_order(tmp_path):
+    broker = Broker()
+    ex, asked, alerts = executor(tmp_path, broker, ask=False, auto_trade=True)
+    ex.target("US Tech 100 momentum", "US100", 0.001, 25000.0, dict(RULES), "entry", stop_frac=0.005,
+              profit_frac=0.015)
+    assert asked == [] and len(broker.opened) == 1                         # no typed YES needed
+    assert alerts[-1][0] == "BestBot bought 0.001 US100" and "stop-loss at 24876" in alerts[-1][1]
+    broker.held = [("US100", "D1", "BUY", 0.001)]
+    ex.target("US Tech 100 momentum", "US100", 0.0, 25000.0, dict(RULES), "exit")
+    assert broker.closed == ["D1"] and alerts[-1][0] == "BestBot closed your long 0.001 US100"
+
+    off, asked2, alerts2 = executor(tmp_path / "off", Broker(), ask=False)   # switch off: asks, and "no" sends nothing
+    off.target("US Tech 100 momentum", "US100", 0.001, 25000.0, dict(RULES), "entry", stop_frac=0.005)
+    assert asked2 and off.api.opened == [] and alerts2 == []
+
+
+def test_auto_trade_alerts_when_an_order_outcome_is_unknown(tmp_path):
+    class Down(Broker):
+        def open_position(self, *a, **k):
+            raise TimeoutError("no answer")
+
+    ex, _, alerts = executor(tmp_path, Down(), ask=False, auto_trade=True)
+    ex.target("Bitcoin trend", "BTCUSD", 0.0002, 43000.0, dict(BTC_RULES), "target 100%")
+    assert alerts[-1][0] == "BestBot: order outcome unknown" and (tmp_path / "s" / "UNCONFIRMED").exists()

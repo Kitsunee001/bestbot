@@ -28,7 +28,8 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
 Options for alerts and execute: --profile conservative|balanced|aggressive|reference_1x, --account 100, --once,
 --quiet. Settings live in config/bot.json (profile, account) and config/capital.json (Capital.com limits).
 
-Nothing places a real-money order without your typed YES and the three live switches. Both strategies are
+Nothing places a real-money order without the three live switches and your typed YES, unless you set
+"auto_trade": true in config/capital.json (then every order goes out within your limits and is sent to your phone). Both strategies are
 unvalidated; their paper tests started on 2026-12-07. This is research, not investment advice.
 """
 from __future__ import annotations
@@ -41,7 +42,7 @@ from pathlib import Path
 
 MENU = [
     ("1", "Live trade signals with your profile (keep the window open)", "alerts", []),
-    ("2", "Live signals + orders on Capital.com (you confirm every order)", "execute", []),
+    ("2", "Live signals + orders on Capital.com (you confirm every order, unless auto_trade is on)", "execute", []),
     ("3", "Paper results of every profile since 2026-12-07", "paper", []),
     ("4", "Backtest report: leverage, optimization, risk", "report", []),
     ("5", "Settings: profile, account and position sizes", "settings", []),

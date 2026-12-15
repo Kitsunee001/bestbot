@@ -39,7 +39,7 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | Choice | What it does |
 |---|---|
 | 1 | Live trade signals sized by your profile. Keep the window open. |
-| 2 | The same, plus orders on Capital.com that you confirm one by one |
+| 2 | The same, plus orders on Capital.com that you confirm one by one. With `"auto_trade": true` in `config/capital.json`, orders go out without asking, within your limits, and each one is sent to your phone (bitcoin and US Tech 100 only; Ether, XRP and the event trades stay alerts) |
 | 3 | Paper results of every profile since 2026-12-07 |
 | 4 | The backtest report |
 | 5 | Your settings and position sizes |

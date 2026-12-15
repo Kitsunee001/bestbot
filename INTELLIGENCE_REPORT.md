@@ -9,7 +9,7 @@ advice.
 ## A. Audit: what already existed (verified in the code)
 | Brief part | Already in BestBot | Where |
 |---|---|---|
-| Human approval for real money | Every order needs a typed YES; hosted copies can't place orders | `bot/capital_com.py`, `bestbot_core/live.py` |
+| Human approval for real money | Every order needs a typed YES, unless the user turns on `auto_trade` (2026-12-15); hosted copies can't place orders | `bot/capital_com.py`, `bestbot_core/live.py` |
 | No blind retry after an uncertain result (9) | A timeout or missing confirmation writes `state/capital/UNCONFIRMED` and blocks every order until you check | `Executor._send` |
 | Idempotent orders, restart recovery (9) | Orders move positions to a target computed from the broker's actual positions, read each time | `Executor.target`, `holdings` |
 | Stop-loss verification (9) | Read back from `GET /positions/{dealId}` after each fill; missing or over the limit offers a close | `Executor._verify_stop` |
@@ -147,6 +147,7 @@ The replays used saved sessions. The first hosted runs met data the replays didn
 - **A last day without a price passed the crypto gate (19dc924).** The coin targets fill missing prices with 0, so an empty last row would read as a crash and could send a false SELL. The gate now flags it.
 - **"BUY" alerts that meant "nothing to buy" (bc4a424).** At $40 of US Tech 100 money, every Fed-day, pre-holiday and month-end leg is below Capital.com's minimum. These alerts now say "no trade at your size", aren't pushed, and send no exit reminder, so nothing invites rounding up.
 - **Crypto SELL alerts that said "skip it" (found by simulating a trend flip, since no crypto trade has fired yet).** With $9 of bitcoin money, a fall from 100% to 44% wants $4, less than one 0.0001 BTC step, so the model holds none. The alert said "skip it", which reads as "keep your bitcoin". Bitcoin, Ether and XRP alerts now say "hold none (sell any you have)" and give every size as the total to hold. A BUY that rounds to nothing is titled "no trade at your size".
+- **The executor never sold a single bitcoin step (found while adding `auto_trade`).** Its $5 rebalance band is bigger than one 0.0001 BTC step ($4.57), so a target of $4 kept the step until all 9 trend rules turned short. A target below one step now means no position, as the alerts say.
 - **Checked and fine:**
   - The holiday stretch: the 24 December exit at 12:30-13:00 New York (early close), then 28-31 December and 14-15 January.
   - The paper tests, which skip early closes.

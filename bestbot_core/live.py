@@ -401,6 +401,12 @@ def run(argv: list[str], execute: bool = False) -> None:
               f"{s.get('w_us', 1 - s['w_btc']):.0%} US Tech 100 at {s['lev_us']}:1{stop}{gap} | account "
               f"${s['account_usd']:,.0f} | spread limits {s['max_spread_bp']['us100']:g} bp / "
               f"{s['max_spread_bp']['bitcoin']:g} bp", flush=True)
+        if execute:
+            from bot import capital_com as CC
+            if CC.load_config().get("auto_trade"):
+                print("AUTOMATIC TRADING ON (auto_trade in config/capital.json): orders go out without asking you, "
+                      "within your limits, and each one is sent to your phone. Set it to false to confirm each order "
+                      "again.", flush=True)
         if s["lev_btc"] > EU_CRYPTO_CAP:
             print(f"Note: bitcoin at {s['lev_btc']}:1 is above the EU retail limit of {EU_CRYPTO_CAP}:1; your account may "
                   "not allow it.", flush=True)

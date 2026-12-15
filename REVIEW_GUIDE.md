@@ -59,6 +59,7 @@ defaults. They are:
 - `max_order_usd` 35, `max_total_usd` 65;
 - `daily_loss_stop` 5, `rebalance_min_usd` 5;
 - `auto_exit` false;
+- `auto_trade` absent, so off (2026-12-15: when true, no typed YES; the user turns it on);
 - `max_trade_risk_usd` 0.5, `stop_slippage_bp` 5, `fx_fee_pct` 0;
 - `btc_stress_drop_pct` 39, `max_btc_stress_loss_usd` 10.
 

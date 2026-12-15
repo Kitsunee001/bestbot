@@ -3,7 +3,7 @@
 API reference: https://open-api.capital.com/ (sessions, positions, confirms, markets, accounts; limits of 10 requests
 per second, 1 position request per 0.1 s, 1 session request per second; sessions last 10 minutes after the last use).
 
-SAFETY: nothing here trades on its own.
+SAFETY: nothing here trades on its own unless you turn on "auto_trade" (below).
   - Credentials come only from environment variables the user sets:
       CAPITAL_API_KEY (Settings > API integrations; requires 2FA);
       CAPITAL_IDENTIFIER (the login);
@@ -16,6 +16,8 @@ SAFETY: nothing here trades on its own.
     "mode": "demo" uses the demo server instead. A missing switch with "mode": "live" refuses to connect.
   - Every order is shown first and needs a typed YES at that moment; an unanswered prompt expires and nothing is sent.
     The one exception is closing positions, and only if the user turns on "auto_exit" in config/capital.json.
+    "auto_trade": true (2026-12-15, the user: "it places trades alone and sends me an alert when it does") sends
+    every order without asking and reports each one to the phone; every limit below still applies. Off unless set.
   - Hard limits come from config/capital.json:
       - order and total size;
       - a daily loss stop (no new risk after it is hit);
@@ -82,6 +84,7 @@ URLS = {"live": "https://api-capital.backend-capital.com", "demo": "https://demo
 CRED_ENV = ("CAPITAL_API_KEY", "CAPITAL_IDENTIFIER", "CAPITAL_API_PASSWORD")
 DEFAULTS = {"mode": "demo", "epics": {"bitcoin": "", "us100": ""}, "max_order_usd": 25.0, "max_total_usd": 50.0,
             "daily_loss_stop": 5.0, "rebalance_min_usd": 5.0, "confirm_timeout_s": 300, "auto_exit": False,
+            "auto_trade": False,
             "us100_stop_sigma": 0, "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0,
             "btc_stress_drop_pct": 39.0, "max_btc_stress_loss_usd": 10.0}
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
@@ -453,13 +456,26 @@ class Executor:
                                 "server": self.api.env_name, **row}) + "\n")
 
     def _confirm(self, text: str, exit_only: bool) -> bool:
-        if exit_only and self.cfg.get("auto_exit"):
-            print(f"  {text} (automatic exit, as set in config/capital.json)")
+        if self.cfg.get("auto_trade") or (exit_only and self.cfg.get("auto_exit")):
+            kind = "order" if self.cfg.get("auto_trade") else "exit"
+            print(f"  {text} (automatic {kind}, as set in config/capital.json)")
             return True
         self.notify("Capital.com: your confirmation is needed", text)
         server = "REAL-MONEY" if self.api.env_name == "live" else "DEMO"
         return self.ask(f"\n  {text}\n  Type YES to send this {server} order (anything else skips): ",
                         float(self.cfg.get("confirm_timeout_s", 300)))
+
+    def _report(self, kind: str, direction: str, size: float, epic: str, status, text: str) -> None:
+        """With auto_trade on, each order's result goes to your phone: nobody is watching the console."""
+        if not self.cfg.get("auto_trade"):
+            return
+        if status != "ACCEPTED":
+            title = f"BestBot order {status}: {kind} {direction} {size:g} {epic}"
+        elif kind == "OPEN":
+            title = f"BestBot {'bought' if direction == 'BUY' else 'sold short'} {size:g} {epic}"
+        else:
+            title = f"BestBot closed your {'long' if direction == 'BUY' else 'short'} {size:g} {epic}"
+        self.alert(title, text)
 
     def _check(self) -> str | None:
         """Reasons that block every order, exits included."""
@@ -536,6 +552,8 @@ class Executor:
         unit_usd = price * lot
         cap_units = float(self.cfg["max_order_usd"]) / unit_usd
         want = math.copysign(min(abs(target_units), cap_units), target_units) if target_units else 0.0
+        if want and net and round_size(abs(want), rules) <= 0:
+            want = 0.0      # below one step: no position. The $5 band alone kept a $4.57 step forever (2026-12-15)
         same_side = (want > 0 and net > 0) or (want < 0 and net < 0)
         if (same_side or (want == 0 and net == 0)) and \
                 abs(abs(want) - abs(net)) * unit_usd < float(self.cfg["rebalance_min_usd"]):
@@ -647,6 +665,7 @@ class Executor:
                     self.alert(f"{name}: take-profit {check['tp_check']}", f"{epic} {direction} {size:g}: {tp_msg}. "
                                f"Set it in the Capital.com app near {check.get('profitLevel_expected')}.")
             print(msg)
+            self._report(kind, direction, size, epic, c.get("dealStatus"), f"{msg.strip()}. Reason: {reason}")
             if not accepted:
                 print("  The order was not accepted; stopping here. Check Capital.com.")
                 break
@@ -673,6 +692,9 @@ class Executor:
                        "error": f"{type(e).__name__}: {e}"})
             print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until you check Capital.com "
                   f"and delete {self.state_dir / 'UNCONFIRMED'}.")
+            self.alert("BestBot: order outcome unknown", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
+                       f"Every order is blocked until you check your positions on Capital.com and delete "
+                       f"{self.state_dir / 'UNCONFIRMED'}.")
             return None
         ms = (time.perf_counter() - t0) * 1000.0
         row = {"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
@@ -736,6 +758,8 @@ class Executor:
             r2, c2 = got
             self._log(r2)
             print(f"  CLOSE {row['direction']} {row['size']:g} {epic}: {c2.get('dealStatus')} at {c2.get('level')}")
+            self._report("CLOSE", row["direction"], row["size"], epic, c2.get("dealStatus"),
+                         f"Closed at {c2.get('level')} because {why}.")
 
     def _other_usd(self, epic: str) -> float:
         """Value of the positions held in other markets, each at its own price."""
