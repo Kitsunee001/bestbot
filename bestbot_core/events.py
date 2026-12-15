@@ -14,7 +14,8 @@ edges, 2010-2026, with Capital.com costs. Sharpe for 2010-18 / 2019-22 / 2023-26
     each). 0.88 / 0.08 / 0.57; about +0.9% a trade, 2-3 times a year per index. Worst trade: -5.2% (February 2020).
   All are in-sample results that trade only a few times a year, so a year of paper trading can't confirm them.
 SIZE: your US Tech 100 money (account x US weight x US leverage, the same dollars as the bracket trades), split
-  equally between the indices. A leg below Capital.com's minimum size is skipped, never rounded up.
+  equally between the indices. A leg below Capital.com's minimum size is skipped, never rounded up. When every leg is
+  skipped, the alert says "no trade at your size", is not pushed to the phone, and no exit reminder follows.
 NO STOP-LOSS, as tested. Positions are held one night (more over a weekend). Capital.com charges an overnight fee on
   leveraged index positions (about 0.02% of the position a night); there is none at 1:1.
 ALERTS ONLY: you place these trades yourself; BestBot sends no orders for them. "event_alerts": false in
@@ -144,11 +145,18 @@ def sizes(rule: str, usd: float, levels: dict, legs=None) -> tuple[str, float]:
     return "; ".join(parts), held
 
 
-def entry_message(t: dict, usd: float, levels: dict, legs=None, note: str = "") -> tuple[str, str]:
+def entry_message(t: dict, usd: float, levels: dict, legs=None, note: str = "") -> tuple[str, str, bool]:
+    """(title, body, tradable). Not tradable: every leg is below Capital.com's minimum at this size."""
     r = RULES[t["rule"]]
     legs = list(legs or r["legs"])
     c, names = close_minute(t["entry"]), " + ".join(LABEL[x] for x in legs)
     size, held = sizes(t["rule"], usd, levels, legs)
+    if not held and all(x in levels for x in legs):
+        return (f"{r['name']}: no trade at your size",
+                f"Nothing to buy: at your US Tech 100 money (${usd:,.0f}), every leg is below Capital.com's smallest "
+                f"trade ({size}). BestBot never rounds up: a bigger position would risk more than tested. For your "
+                f"information, the signal: {r['why'][0].lower()}{r['why'][1:]}{note} (iteration {r.get('it', 33)}). "
+                f"{FOOT}", False)
     nights = (t["exit"] - t["entry"]).days
     when = "tomorrow" if nights == 1 else f"on {t['exit']:%A %d %B}"
     sell = (f"Sell {when} before {hhmm(t['sell_by'] + 1)} New York ({paris(t['exit'], t['sell_by'] + 1)} Paris)"
@@ -166,7 +174,7 @@ def entry_message(t: dict, usd: float, levels: dict, legs=None, note: str = "") 
             f"{sell}; BestBot will remind you. Size (your US Tech 100 money, ${usd:,.0f}, {split}): {size}. "
             f"{worst} Held {nights} night{'s' if nights > 1 else ''}: about 0.02% of the position a night in "
             f"overnight fees if your index leverage is above 1:1, nothing at 1:1.{hedge} {FOOT}")
-    return title, body
+    return title, body, True
 
 
 def exit_message(t: dict, now_minute: int, today: pd.Timestamp, legs=None) -> tuple[str, str]:
@@ -207,9 +215,9 @@ def event_pass(st: dict, out, now_ny: pd.Timestamp, usd: float, levels=index_lev
                         print(f"  Month-end: no trade this month (month to date against IEF: {lag}).", flush=True)
                         continue
                     note, held[t["id"]] = f" (month to date against IEF: {lag})", legs
-                title, body = entry_message(t, usd, levels(legs or RULES[t["rule"]]["legs"]), legs, note)
-                out.send(title, body, "event", {"trade": t["id"], "step": "entry"})
-                sent[t["id"]] = "entry"
+                title, body, ok = entry_message(t, usd, levels(legs or RULES[t["rule"]]["legs"]), legs, note)
+                out.send(title, body, "event", {"trade": t["id"], "step": "entry" if ok else "too small"}, push=ok)
+                sent[t["id"]] = "entry" if ok else "too small"      # too small: no position, so no exit reminder
             elif minute >= c:                              # entering after the close isn't the tested trade
                 sent[t["id"]] = "missed"
                 print(f"  {RULES[t['rule']]['name']}: entry window missed ({t['id']}); no trade.", flush=True)

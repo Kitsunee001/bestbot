@@ -11,7 +11,7 @@ class Out:
         self.sent = []
 
     def send(self, title, body, kind, extra=None, push=True):
-        self.sent.append((title, body, kind, extra or {}))
+        self.sent.append((title, body, kind, extra or {}, push))
 
 
 def closes(us500=0.0, us100=0.0, ief=0.0, last="2026-12-24", first="2026-11-30"):
@@ -73,13 +73,16 @@ def test_late_exit_says_now():
 
 
 def test_christmas_early_close_and_small_account():
-    st, out = run(["2026-12-23 15:35", "2026-12-24 12:05", "2026-12-24 12:35"], usd=40.0)
+    st, out = run(["2026-12-23 15:35", "2026-12-24 12:05", "2026-12-24 12:35"])
     assert [o[3]["step"] for o in out.sent] == ["entry", "exit"]
     title, body = out.sent[0][:2]
     assert title == "Pre-holiday: BUY US 500 + US Tech 100 + US Russell 2000 + US Wall Street 30 (Dow) before the 16:00 close"
-    assert body.count(" skip ($10 is below the smallest trade") == 4 and "hedging" not in body
-    assert "No stop-loss, as tested." in body                     # nothing held: no dollar worst case
+    assert "hedging" not in body                                  # the exit is at the 13:00 early close
     assert out.sent[1][0] == "Pre-holiday: SELL US 500 + US Tech 100 + US Russell 2000 + US Wall Street 30 (Dow) before 13:00 New York"
+    st, out = run(["2026-12-23 15:35", "2026-12-24 12:35"], usd=40.0)   # every leg below Capital.com's minimum
+    assert [(o[0], o[3]["step"], o[4]) for o in out.sent] == [("Pre-holiday: no trade at your size", "too small", False)]
+    assert out.sent[0][1].count(" skip ($10 is below the smallest trade") == 4 and "BUY" not in out.sent[0][1]
+    assert st["events_sent"]["holiday 2026-12-25"] == "too small"   # no exit reminder for a position never opened
 
 
 def test_fed_list_warning_once_and_rearms():
