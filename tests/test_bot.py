@@ -163,6 +163,29 @@ def test_rebuild_keeps_the_exe_settings(tmp_path):
     assert got == {"config/capital.json": b'{"mode": "live"}'}
 
 
+def test_rebuild_deletes_nothing_when_the_folder_is_in_use(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("bestbot_build", ROOT / "tools" / "build_exe.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    app = tmp_path / "BestBot"
+    (app / "config").mkdir(parents=True)
+    (app / "config" / "bot.json").write_text("{}")
+    real = Path.rename
+
+    def locked(self, target):                       # what Windows does while a file or console is open in it
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "rename", locked)
+    with pytest.raises(SystemExit, match="Nothing was deleted"):
+        build.clear(app)
+    assert (app / "config" / "bot.json").exists()
+    monkeypatch.setattr(Path, "rename", real)
+    (tmp_path / "BestBot.old").mkdir()              # a leftover from an earlier build
+    build.clear(app)
+    assert not app.exists() and not (tmp_path / "BestBot.old").exists()
+
+
 def test_alerts_give_the_stop_in_index_points():
     from bot import alerts as A
     orig = (A.btc_message, A.us100_message, A.us100_stop_setting)

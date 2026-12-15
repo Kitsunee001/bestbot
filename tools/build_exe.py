@@ -47,6 +47,20 @@ def read_settings(app: Path) -> dict:
     return {rel: (app / rel).read_bytes() for rel in SETTINGS if (app / rel).exists()}
 
 
+def clear(app: Path) -> None:
+    """Remove the old exe folder, all or nothing: it is moved aside first, which Windows refuses while anything in it
+    is open or a console sits in it. Deleting in place emptied the folder, settings included, before failing on the
+    folder itself (2026-12-15)."""
+    old = app.with_name(app.name + ".old")
+    shutil.rmtree(old, ignore_errors=True)                   # a leftover from an earlier build
+    try:
+        app.rename(old)
+    except OSError:
+        raise SystemExit(f"Could not replace {app}: close BestBot.exe and any window open in that folder, then run "
+                         "the build again. Nothing was deleted.") from None
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def main():
     import PyInstaller.__main__
     settings = read_settings(APP) if APP.exists() else {}
@@ -54,11 +68,7 @@ def main():
         kept = keep_saved_sessions(APP / "data" / "raw" / "forward" / "qqq_1m", ROOT / "data" / "raw" / "forward" / "qqq_1m")
         if kept:
             print(f"Kept {len(kept)} QQQ minute session(s) that the exe saved: {', '.join(kept)}")
-        try:
-            shutil.rmtree(APP)
-        except PermissionError:
-            raise SystemExit(f"Could not replace {APP}: close BestBot.exe and any window open in that folder, then "
-                             "run the build again.")
+        clear(APP)
     args = [str(ROOT / "bestbot.py"), "--name", "BestBot", "--onedir", "--console", "--noconfirm", "--clean",
             "--contents-directory", ".", "--distpath", str(DIST), "--workpath", str(ROOT / "build" / "work"),
             "--specpath", str(ROOT / "build"), "--paths", str(ROOT),
