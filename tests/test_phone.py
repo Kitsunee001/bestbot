@@ -159,6 +159,13 @@ def test_github_rate_limit_falls_back_to_the_raw_copy(tmp_path):
     assert F.RAW in f.http.calls and len(broker.opened) == 1
 
 
+def test_no_orders_file_yet_is_not_an_error(tmp_path):
+    f, broker, sent = follower(tmp_path, [])
+    f.http.get = lambda url, headers=None, timeout=None: Reply(404, "Not Found")
+    f.step()
+    assert broker.opened == [] and sent == [] and f.intents == []
+
+
 def test_busy_hours_are_looked_at_every_20_seconds():
     assert F.interval(datetime(2026, 12, 16, 15, 5, tzinfo=timezone.utc)) == 20      # Wednesday 10:05 New York
     assert F.interval(datetime(2026, 12, 16, 0, 30, tzinfo=timezone.utc)) == 20      # the bitcoin check

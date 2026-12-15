@@ -74,6 +74,9 @@ class Follower:
             r = self.http.get(RAW, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
         else:
             self.etag = r.headers.get("ETag")
+        if r.status_code == 404:                        # the hosted bot hasn't decided anything yet
+            self.intents = []
+            return self.intents
         r.raise_for_status()
         self.intents = json.loads(r.text).get("intents", [])
         return self.intents
