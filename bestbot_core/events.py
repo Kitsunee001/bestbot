@@ -104,6 +104,7 @@ def monthend_legs(entry: pd.Timestamp, closes: dict) -> tuple[list[str], dict]:
     first, prev = entry.to_period("M").start_time, nyse.previous_session(entry)
 
     def mtd(s: pd.Series) -> float:
+        s = s.dropna()                                      # Yahoo can return a day without prices (IEF, 2026-12-14)
         base, cur = s[s.index < first], s[s.index < entry]
         if not len(base) or cur.index[-1] < prev:
             raise ValueError(f"no close for {prev.date()} yet")

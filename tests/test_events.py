@@ -134,3 +134,6 @@ def test_month_end_no_lag_no_alert_and_stale_data_retries():
     assert out.sent == [] and "monthend 2026-12-31" not in st["events_sent"]
     st, out = run(["2026-12-28 15:47"], st=st, month=closes(us500=-0.05))
     assert out.sent[0][0] == "Month-end: BUY US 500 before the 16:00 close"
+    nan_ief = lambda: {**closes(us500=-0.05)(), "IEF": pd.Series([100.0, float("nan")], pd.DatetimeIndex(["2026-11-30", "2026-12-24"]))}
+    st, out = run(["2026-12-28 15:35"], month=nan_ief)              # Yahoo's empty row: retry, never "no trade"
+    assert out.sent == [] and "monthend 2026-12-31" not in st["events_sent"]
