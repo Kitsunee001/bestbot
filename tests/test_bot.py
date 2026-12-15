@@ -129,18 +129,23 @@ def test_scheduled_runs_take_no_lock_and_allow_late_alerts(monkeypatch, tmp_path
     from bot import alerts as A
     monkeypatch.setattr(live, "LOCK", tmp_path / "bestbot.lock")
     monkeypatch.setattr(live, "STOP", tmp_path / "STOP")
+    monkeypatch.setattr(live, "RUNS", tmp_path / "runs.jsonl")
     monkeypatch.setenv("BESTBOT_SCHEDULED", "1")
     seen = {}
     orig = {k: getattr(A, k) for k in ("main", "LATE", "btc_message", "us100_message", "us100_stop_setting", "trade",
-                                       "save_state")}
+                                       "save_state", "us100_pass", "btc_pass", "btc_target")}
+    send = A.Alerts.send
     try:
         monkeypatch.setattr(A, "main", lambda args: seen.update(args=args, lock=live.LOCK.exists(), late=A.LATE))
         live.run(["--once"])
         assert seen["args"][-1] == "--once" and not seen["lock"]
         assert seen["late"] == pd.Timedelta(minutes=live.SCHEDULED_LATE_MIN)
+        rec = json.loads(live.RUNS.read_text().splitlines()[-1])          # the run's record, kept out of logs/
+        assert rec["error"] is None and rec["start"] <= rec["end"]
     finally:
         for k, v in orig.items():
             setattr(A, k, v)
+        A.Alerts.send = send
 
 
 def test_rebuild_keeps_the_exe_settings(tmp_path):

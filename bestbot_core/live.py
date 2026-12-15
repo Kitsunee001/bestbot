@@ -39,6 +39,7 @@ BOT_CONFIG = ROOT / "config" / "bot.json"
 PROFILE_FILE = ROOT / "config" / "profiles.json"
 LOCK = ROOT / "state" / "bestbot.lock"
 STOP = ROOT / "state" / "STOP"
+RUNS = ROOT / "logs" / "runs.jsonl"                # one record per hosted run (run_record)
 BACKGROUND_LOG = ROOT / "logs" / "background.log"
 LOT_US, LOT_BTC = 0.001, 0.0001         # Capital.com's minimum trade sizes (its market pages, 2026-12-07)
 NDX_PER_QQQ = 41.1                      # US Tech 100 points per QQQ dollar (HistData vs Yahoo closes, 2026-11-13)
@@ -341,7 +342,7 @@ def release() -> None:
         pass
 
 
-def run_record(started: datetime, error: BaseException | None, log: Path = ROOT / "logs" / "runs.jsonl") -> None:
+def run_record(started: datetime, error: BaseException | None, log: Path | None = None) -> None:
     """logs/runs.jsonl: the run's id, start and end, the US Tech 100 checks done today, the last bitcoin bar used,
     the alerts sent in the run, and its error if any."""
     try:
@@ -349,6 +350,7 @@ def run_record(started: datetime, error: BaseException | None, log: Path = ROOT 
         st = A.load_state()
         sent = [json.loads(x) for x in A.LOG.read_text().splitlines()[-50:]] if A.LOG.exists() else []
         sent = [r.get("kind") for r in sent if r.get("utc", "") >= started.isoformat(timespec="seconds")]
+        log = log or RUNS
         log.parent.mkdir(parents=True, exist_ok=True)
         with open(log, "a") as f:
             f.write(json.dumps({"run_id": os.environ.get("GITHUB_RUN_ID"), "start": started.isoformat(timespec="seconds"),
