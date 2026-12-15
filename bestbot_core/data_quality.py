@@ -60,6 +60,8 @@ def minute_problems(O, H, L, C, upto: int, prev_close: float | None = None) -> l
 
 def daily_problems(closes: pd.Series, other_close: float | None = None) -> list[str]:
     """What looks wrong at the end of a daily close series; other_close: the same day's close from another source."""
+    if len(closes) and not np.isfinite(closes.iloc[-1]):
+        return ["no price for the last day"]               # Yahoo can return a row without prices
     s = closes.dropna()
     out = []
     if len(s) < 2:

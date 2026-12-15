@@ -33,6 +33,7 @@ def test_daily_checks_and_the_second_source():
     assert any("Coinbase" in p for p in Q.daily_problems(s, 105.0))
     assert any("daily move" in p for p in Q.daily_problems(pd.Series([100.0, 300.0], index=s.index[:2])))
     assert Q.daily_problems(s, None) == []                           # Coinbase down: the other checks still run
+    assert Q.daily_problems(pd.Series([100.0, float("nan")], index=s.index[:2])) == ["no price for the last day"]
 
 
 class Out:
