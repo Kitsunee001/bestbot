@@ -31,5 +31,11 @@
  "alt_XRP-USD_checked": "2026-12-14",
  "health_warned": [],
  "summary_day": "2026-12-14",
- "events_sent": {}
+ "events_sent": {},
+ "dq_warned": {
+  "Bitcoin": "2026-12-14",
+  "Ether": "2026-12-14",
+  "XRP": "2026-12-14"
+ },
+ "events_legs": {}
 }
