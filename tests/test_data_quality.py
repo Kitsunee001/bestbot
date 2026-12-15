@@ -79,11 +79,15 @@ def test_guarded_feed_blocks_bad_data_and_warns_once_a_day():
 
 def test_checked_crypto_raises_so_the_pass_retries():
     s = pd.Series([100.0, 101.0], index=pd.date_range("2026-12-12", periods=2))
-    ok = Q.checked_crypto(lambda: {"date": "2026-12-13", "share": 0.5}, "Bitcoin", lambda: s, lambda d: 101.2, {})
+    t = {"date": "2026-12-13", "share": 0.5, "close": 101.0}
+    ok = Q.checked_crypto(lambda: t, "Bitcoin", lambda: s, lambda d: 101.2, {})
     assert ok()["share"] == 0.5
     out, st = Out(), {}
-    bad = Q.checked_crypto(lambda: {"date": "2026-12-13", "share": 0.5}, "Bitcoin", lambda: s, lambda d: 95.0,
-                           {"out": out, "st": st})
+    bad = Q.checked_crypto(lambda: t, "Bitcoin", lambda: s, lambda d: 95.0, {"out": out, "st": st})
     with pytest.raises(ValueError, match="Coinbase"):
         bad()
     assert out.sent[0][1] == "data_warning" and st["dq_warned"]["Bitcoin"] == "2026-12-13"
+    # 2026-12-15: Yahoo's file lacked the day (the backup filled it from Coinbase) and held today's partial bar
+    cached = pd.Series([47602.06, 47585.77, 45682.08], index=pd.to_datetime(["2026-12-12", "2026-12-13", "2026-12-15"]))
+    filled = {"date": "2026-12-14", "share": 1.0, "close": 45697.2}
+    assert Q.checked_crypto(lambda: filled, "Bitcoin", lambda: cached, lambda d: 45697.2, {})() is filled

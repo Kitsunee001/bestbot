@@ -124,7 +124,9 @@ def checked_crypto(target_fn, symbol: str, prices, coinbase, out_ref: dict):
             cb = coinbase(day)
         except Exception:                                # Coinbase down: the other checks still run
             cb = None
-        problems = daily_problems(closes[closes.index <= day], cb)
+        # the close the target used: the cached file may lack that day when the Coinbase backup filled it (2026-12-15)
+        used = pd.concat([closes[closes.index < day], pd.Series([float(t["close"])], index=[day])])
+        problems = daily_problems(used, cb)
         if problems:
             if out_ref.get("out") is not None:
                 warn(out_ref["st"], out_ref["out"], symbol, problems, str(day.date()))
