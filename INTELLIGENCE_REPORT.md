@@ -146,6 +146,7 @@ The replays used saved sessions. The first hosted runs met data the replays didn
   - The fix: rows without prices are dropped, so a missing close makes the next check retry.
 - **A last day without a price passed the crypto gate (19dc924).** The coin targets fill missing prices with 0, so an empty last row would read as a crash and could send a false SELL. The gate now flags it.
 - **"BUY" alerts that meant "nothing to buy" (bc4a424).** At $40 of US Tech 100 money, every Fed-day, pre-holiday and month-end leg is below Capital.com's minimum. These alerts now say "no trade at your size", aren't pushed, and send no exit reminder, so nothing invites rounding up.
+- **Crypto SELL alerts that said "skip it" (found by simulating a trend flip, since no crypto trade has fired yet).** With $9 of bitcoin money, a fall from 100% to 44% wants $4, less than one 0.0001 BTC step, so the model holds none. The alert said "skip it", which reads as "keep your bitcoin". Bitcoin, Ether and XRP alerts now say "hold none (sell any you have)" and give every size as the total to hold. A BUY that rounds to nothing is titled "no trade at your size".
 - **Checked and fine:**
   - The holiday stretch: the 24 December exit at 12:30-13:00 New York (early close), then 28-31 December and 14-15 January.
   - The paper tests, which skip early closes.

@@ -112,9 +112,10 @@ def btc_lot_note(usd_target: float, price: float) -> str:
     lot = LOT_BTC * price
     n = math.floor(usd_target / lot + 1e-9)
     if n == 0:
-        return (f"That's below Capital.com's smallest bitcoin trade (0.0001 BTC, about ${lot:,.2f}): skip it at this "
-                "account size.")
-    return f"In Capital.com's minimum steps: {n * LOT_BTC:.4f} BTC (about ${n * lot:,.2f})."
+        # a target, not a trade: on a SELL the old "skip it" read as "keep your bitcoin" (2026-12-15)
+        return (f"That's below Capital.com's smallest bitcoin trade (0.0001 BTC, about ${lot:,.2f}): at this account "
+                "size, hold none (sell any you have).")
+    return f"In Capital.com's minimum steps: hold {n * LOT_BTC:.4f} BTC in total (about ${n * lot:,.2f})."
 
 
 def us_lot_note(usd: float, qqq_price: float, max_spread_bp: float) -> str:
@@ -186,9 +187,11 @@ def patch_alerts(A, s: dict) -> None:
         title, body = btc_message(prev, b, usd)
         body = body.replace("At 1:1, no leverage.", leverage_text(usd * b["share"], s["lev_btc"]))
         note = btc_lot_note(usd * b["share"], b["close"])
-        if b["share"] > 0 and (prev is None or b["share"] > prev + 1e-9) and "skip it" not in note:
+        if b["share"] > 0 and (prev is None or b["share"] > prev + 1e-9) and "hold none" not in note:
             risk = btc_risk_note(usd * b["share"], b["close"], s["max_spread_bp"]["bitcoin"])
             note = f"{note} {risk}".strip()
+        if "hold none" in note and title.startswith("Bitcoin: BUY"):  # a BUY title over "hold none" invites a round-up
+            title = f"Bitcoin: no trade at your size (trend {b['share']:.0%}, was {prev:.0%})"
         return title, body.replace(A.FOOT, f"{note} {A.FOOT}" if note else A.FOOT)
 
     def us_msg(old, new, info, usd, stop_k=0.0):

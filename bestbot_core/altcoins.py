@@ -77,26 +77,28 @@ def size_note(coin: str, usd_target: float, price: float) -> str:
     step = c["lot"] * price
     n = math.floor(usd_target / step + 1e-9)
     if n == 0:
-        return (f"That's below Capital.com's smallest {c['name']} trade ({c['lot']:g}, about ${step:,.2f}): skip it at "
-                "this account size.")
+        return (f"That's below Capital.com's smallest {c['name']} trade ({c['lot']:g}, about ${step:,.2f}): at this "
+                "account size, hold none (sell any you have).")          # a target: "skip it" read as "keep" on a SELL
     held = n * step
     worst = held * c["worst_day"]
-    return (f"In Capital.com's minimum steps: {n * c['lot']:g} {coin.split('-')[0]} (about ${held:,.2f}). No stop-loss in "
-            f"this strategy: a repeat of {c['name']}'s worst day (-{c['worst_day']:.0%}) would cost about ${worst:,.2f}.")
+    return (f"In Capital.com's minimum steps: hold {n * c['lot']:g} {coin.split('-')[0]} in total (about ${held:,.2f}). "
+            f"No stop-loss in this strategy: a repeat of {c['name']}'s worst day (-{c['worst_day']:.0%}) would cost about ${worst:,.2f}.")
 
 
 def coin_message(coin: str, prev: float | None, t: dict, usd: float) -> tuple[str, str]:
     name = COINS[coin]["name"]
     now = f"{t['share']:.0%} of your {name} money (${t['share'] * usd:,.2f} of ${usd:,.2f})"
+    note = size_note(coin, t["share"] * usd, t["close"]) if t["share"] > 0 else ""
     if prev is None:
         title = f"{name}: target {t['share']:.0%} of your {name} money"
     elif abs(prev - t["share"]) < 1e-9:
         title = f"{name}: no change, hold {t['share']:.0%}"
+    elif t["share"] > prev and "hold none" in note:              # a BUY title over "hold none" invites a round-up
+        title = f"{name}: no trade at your size (trend {t['share']:.0%}, was {prev:.0%})"
     elif t["share"] > prev:
         title = f"{name}: BUY up to {t['share']:.0%} (was {prev:.0%})"
     else:
         title = f"{name}: SELL down to {t['share']:.0%} (was {prev:.0%})"
-    note = size_note(coin, t["share"] * usd, t["close"]) if t["share"] > 0 else ""
     body = (f"Target: {now}. {len(t['long'])} of 9 trend rules are long after the {t['date']} close "
             f"({name} ${t['close']:,.4g}). At 1:1, no leverage. {note} {FOOT}").replace("  ", " ")
     return title, body

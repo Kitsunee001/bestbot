@@ -166,7 +166,7 @@ All of these are set in `config\capital.json`. Menu 5 shows the current values.
 
 ## Protections from the research
 - **Spread filter:** no new position opens when the spread is wider than `max_spread_bp` in `config\bot.json`: 3 bp for US Tech 100, 50 bp for bitcoin. US Tech 100 intraday momentum breaks even at about 4.4 bp. Exits are never blocked.
-- **Minimum-step sizes:** the alerts give each trade in Capital.com's minimum steps (0.001 US Tech 100 contract, 0.0001 BTC). They say "skip" when your size is below one step.
+- **Minimum-step sizes:** the alerts give each trade in Capital.com's minimum steps (0.001 US Tech 100 contract, 0.0001 BTC). US Tech 100 alerts say "skip" when your size is below one step. Bitcoin, Ether and XRP alerts give the total to hold; below one step they say "hold none (sell any you have)", which is also right after a SELL.
 - **EU leverage cap:** a warning shows when a profile uses more than the EU retail limit of 2:1 on crypto.
 
 ## What's inside

@@ -82,7 +82,7 @@ def test_alt_pass_alerts_once_a_day_and_pushes_changes():
     shares["ETH-USD"] = 1.0
     p(st, out, pd.Timestamp("2026-12-09 00:30", tz="UTC"))
     eth, xrp = out.sent[2], out.sent[3]
-    assert eth["push"] and "Ether: BUY up to 100%" in eth["title"] and "skip it" in eth["body"]   # $1.50 < 0.001 ETH
+    assert eth["push"] and eth["title"] == "Ether: no trade at your size (trend 100%, was 0%)" and "hold none" in eth["body"]  # $1.50 < 0.001 ETH
     assert not xrp["push"] and "no change" in xrp["title"]
 
 
@@ -98,8 +98,8 @@ def test_one_coin_failing_never_stops_the_other(capsys):
 
 def test_size_note_rounds_down_and_states_the_worst_day():
     note = AC.size_note("XRP-USD", 30.0, 0.943)
-    assert "31 XRP" in note and "-55%" in note
-    assert "skip it" in AC.size_note("ETH-USD", 1.5, 1663.0)
+    assert "hold 31 XRP in total" in note and "-55%" in note
+    assert "hold none (sell any you have)" in AC.size_note("ETH-USD", 1.5, 1663.0)
 
 
 def test_the_coins_run_right_after_the_bitcoin_check():
