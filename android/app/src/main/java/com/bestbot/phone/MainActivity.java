@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
         pill.setBackground(round(on ? (live ? RED : GREEN) : FIELD, 40));
         status.setText(on ? p.getString("status", "Starting…") : "Automatic trading is off. Nothing is traded from this phone.");
         lastAlert.setText("Last notification: " + p.getString("last_alert", "none yet"));
-        saved.setText(Store.hasCredentials(this) ? "Details saved ✓ API key: " + p.getString("key_hint", "save again to see")
+        saved.setText(Store.hasCredentials(this) ? "Details saved ✓ key: " + p.getString("key_hint", "save again to see")
                 + " (type new ones to replace them)" : "No details saved yet.");
         updating = false;
     }
@@ -190,9 +190,10 @@ public class MainActivity extends Activity {
             Store.putSecret(this, Store.KEY, k);
             Store.putSecret(this, Store.LOGIN, l);
             Store.putSecret(this, Store.PASSWORD, pw);
-            // its length, never its characters: enough to spot a key name, a password or extra text pasted instead
+            // lengths and check codes, never the characters: enough to compare with what logs in elsewhere
             Store.prefs(this).edit().putString("key_hint", k.length() + " characters"
-                    + (k.matches("(?s).*\\s.*") ? ", with a space inside: not a key" : "")).apply();
+                    + (k.matches("(?s).*\\s.*") ? ", with a space inside: not a key" : "")
+                    + ", check " + check(k) + " · email check " + check(l) + " · password check " + check(pw.trim())).apply();
         } catch (Exception e) {
             toast("Couldn't save: " + e.getMessage());
             return;
@@ -206,6 +207,12 @@ public class MainActivity extends Activity {
             BotService.start(this);
         }
         refresh();
+    }
+
+    /** The first 4 hex characters of its SHA-256: equal codes mean identical text, and they reveal nothing usable. */
+    static String check(String s) throws Exception {
+        byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return String.format("%02X%02X", h[0], h[1]);
     }
 
     private void switchOn() {
