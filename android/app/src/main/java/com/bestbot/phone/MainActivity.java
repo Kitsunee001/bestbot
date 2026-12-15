@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
         cred.addView(text("Capital.com API details", 17, TEXT, true));
         key = field("API key", true);
         login = field("Login (your Capital.com email)", false);
-        password = field("API key password", true);
+        password = field("API key's own password", true);
         cred.addView(key);
         cred.addView(login);
         cred.addView(password);
@@ -137,7 +137,7 @@ public class MainActivity extends Activity {
         notif.setOnClickListener(v -> askNotifications());
         test.setOnClickListener(v -> {
             askNotifications();
-            new Bridge(this).alert("BestBot test", "Notifications work. Trades will appear like this.");
+            new Bridge(this, BotService.generation).alert("BestBot test", "Notifications work. Trades will appear like this.");
         });
         BotService.channels(this);
         askNotifications();

@@ -98,6 +98,10 @@ class CapitalError(RuntimeError):
     pass
 
 
+class LoginRefused(CapitalError):
+    pass
+
+
 class LiveNotAuthorized(RuntimeError):
     pass
 
@@ -163,9 +167,10 @@ class CapitalCom:
         r = self.http.post(self.base + "/api/v1/session", headers={"X-CAP-API-KEY": key, "Content-Type": "application/json"},
                            json={"identifier": ident, "password": pwd, "encryptedPassword": False}, timeout=20)
         self._last = time.time()
-        if r.status_code != 200:
-            raise CapitalError(f"Login failed on the {self.env_name} server (HTTP {r.status_code}). Check the API key, "
-                               "its custom password and the login in your environment variables.")
+        if r.status_code != 200:                     # Capital.com's reason, e.g. {"errorCode":"error.invalid.api.key"}
+            raise LoginRefused(f"Capital.com refused the login ({self.env_name} server, HTTP {r.status_code} "
+                               f"{r.text[:100]}). Check: the API key is on and made for this account type; the password "
+                               "is the key's own password, not your account password; the login is your email.")
         cst, sec = r.headers.get("CST"), r.headers.get("X-SECURITY-TOKEN")
         if not cst or not sec:
             raise CapitalError("Login answer had no session tokens.")

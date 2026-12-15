@@ -13,8 +13,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Bridge {
     private static final AtomicInteger NEXT_ID = new AtomicInteger(100);
     private final Context context;
+    private final int generation;
 
-    Bridge(Context context) { this.context = context.getApplicationContext(); }
+    Bridge(Context context, int generation) {
+        this.context = context.getApplicationContext();
+        this.generation = generation;
+    }
 
     public void alert(String title, String text) {
         Notification n = new Notification.Builder(context, BotService.TRADES)
@@ -33,5 +37,5 @@ public final class Bridge {
         Store.prefs(context).edit().putString("status", text).apply();
     }
 
-    public boolean stopped() { return BotService.stopRequested; }
+    public boolean stopped() { return generation != BotService.generation; }
 }

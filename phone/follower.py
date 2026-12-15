@@ -62,7 +62,7 @@ class Follower:
                               state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=notify)
         self.done_file = self.home / "done.json"
         self.done = json.loads(self.done_file.read_text()) if self.done_file.exists() else []
-        self.etag, self.intents, self.halt_checked = None, [], 0.0
+        self.etag, self.intents, self.halt_checked, self.checked = None, [], 0.0, False
         self.failing_since, self.failure_sent = None, False
 
     # -- what the hosted bot decided
@@ -130,6 +130,9 @@ class Follower:
                        stop_frac=it.get("stop_frac"), profit_frac=it.get("profit_frac"))
 
     def step(self) -> None:
+        if not self.checked:                            # the saved details are tried at once, not when an order is due
+            self.api.accounts()
+            self.checked = True
         intents = self.feed()
         self.mirror_halt()
         for market in EPICS:
@@ -145,7 +148,7 @@ class Follower:
 
     def run(self, stopped=lambda: False) -> None:
         while not stopped():
-            now = self.clock()
+            now, pause = self.clock(), None
             try:
                 self.step()
                 self.status(f"Last look {now:%H:%M:%S} UTC: all fine.")
@@ -159,7 +162,9 @@ class Follower:
                     self.failure_sent = True
                     self.notify("BestBot: can't place trades", f"For {ERROR_ALERT.seconds // 60} minutes: "
                                 f"{type(e).__name__}: {e}"[:300])
-            wake = time.monotonic() + interval(now)
+                if isinstance(e, CC.LoginRefused):      # Capital.com allows 20 logins per 5 minutes per key (the PC's too)
+                    pause = 300
+            wake = time.monotonic() + (pause or interval(now))
             while time.monotonic() < wake and not stopped():
                 time.sleep(1)
 

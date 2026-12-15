@@ -21,17 +21,18 @@ import com.chaquo.python.Python;
  */
 public class BotService extends Service {
     static final String RUNNING = "running", TRADES = "trades";
-    static volatile boolean stopRequested;
-    private Thread worker;
-    private PowerManager.WakeLock wake;
+    // Every stop bumps it: the running follower ends at its next look and a new one waits for that, so new details
+    // are used at once and two followers never run together (a quick stop + start used to leave the old one running).
+    static volatile int generation;
+    private static Thread worker;
+    private static int workerGeneration = -1;
 
     static void start(Context c) {
-        stopRequested = false;
         c.startForegroundService(new Intent(c, BotService.class));
     }
 
     static void stop(Context c) {
-        stopRequested = true;
+        generation++;
         c.stopService(new Intent(c, BotService.class));
     }
 
@@ -67,20 +68,27 @@ public class BotService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        stopRequested = false;
-        if (worker == null || !worker.isAlive()) {
-            worker = new Thread(this::loop, "bestbot-follower");
+        if (worker == null || !worker.isAlive() || workerGeneration != generation) {
+            Thread old = worker;
+            int g = workerGeneration = generation;
+            worker = new Thread(() -> loop(old, g), "bestbot-follower");
             worker.start();
         }
         return START_STICKY;
     }
 
-    private void loop() {
-        wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bestbot:follower");
-        wake.acquire();
-        Bridge bridge = new Bridge(this);
+    private void loop(Thread old, int g) {
         try {
-            while (!stopRequested) {
+            if (old != null) old.join();             // the previous follower finishes its look first
+        } catch (InterruptedException e) {
+            return;
+        }
+        PowerManager.WakeLock wake = getSystemService(PowerManager.class)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bestbot:follower");
+        wake.acquire();
+        Bridge bridge = new Bridge(this, g);
+        try {
+            while (!bridge.stopped()) {
                 try {
                     String key = Store.getSecret(this, Store.KEY), login = Store.getSecret(this, Store.LOGIN),
                             pwd = Store.getSecret(this, Store.PASSWORD);
@@ -89,7 +97,7 @@ public class BotService extends Service {
                 } catch (Throwable t) {                // e.g. no credentials yet, or Capital.com refused the login
                     bridge.status("Stopped by an error, retrying in a minute: " + t.getMessage());
                 }
-                for (int i = 0; i < 60 && !stopRequested; i++) {
+                for (int i = 0; i < 60 && !bridge.stopped(); i++) {
                     try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
                 }
             }
@@ -100,7 +108,7 @@ public class BotService extends Service {
 
     @Override
     public void onDestroy() {
-        stopRequested = true;
+        generation++;
         super.onDestroy();
     }
 

@@ -32,6 +32,15 @@ automatically" notification shows it is on).
 7. On Xiaomi, Huawei, Honor, Oppo, Vivo, OnePlus and some Samsung phones, also allow **Autostart** for BestBot (in the
    phone's app settings). Otherwise the phone may stop it.
 
+**If the login fails**, the status line shows Capital.com's reason. Nothing is needed on the PC. Check these:
+- The password is the API key's own password, set when the key was made, not your account password.
+- The login is your Capital.com email.
+- The key is complete and switched on (not paused or expired) in Settings > API integrations.
+- The key suits the account you chose. Capital.com doesn't say whether a real-account key also works on the demo
+  server. If `error.invalid.api.key` shows with Demo chosen, make a key while the platform is switched to your demo
+  account.
+After a refusal the phone tries again every 5 minutes. Saving new details makes it try again at once.
+
 The app keeps the phone's processor awake while it trades, so it uses more battery: keeping the phone on its charger
 is best. No phone can promise to run 100% of the time; when it can't place an order for 30 minutes, it tells you.
 

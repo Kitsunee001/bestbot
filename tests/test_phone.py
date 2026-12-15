@@ -153,6 +153,30 @@ def test_an_error_before_any_order_is_retried(tmp_path):
     assert len(broker.opened) == 1
 
 
+def test_a_refused_login_says_why_and_waits_five_minutes(tmp_path, monkeypatch):
+    class Refuse:                                                        # Capital.com's answer to an unknown key
+        def post(self, url, **kw):
+            return Reply(401, '{"errorCode":"error.invalid.api.key"}')
+
+    class Timer:                                                         # the follower's own clock, sped up
+        t = 0.0
+
+        def monotonic(self):
+            return self.t
+
+        def sleep(self, s):
+            self.t += s
+
+    timer, lines = Timer(), []
+    monkeypatch.setattr(F, "time", timer)
+    api = CC.CapitalCom("demo", env={k: "x" for k in CC.CRED_ENV}, session=Refuse())
+    f, _, _ = follower(tmp_path, [], broker=api)                       # no order due: the details are tried anyway
+    f.status = lambda text: lines.append((timer.t, text))
+    f.run(stopped=lambda: len(lines) >= 2)
+    assert [t for t, _ in lines] == [0, 300]                             # not every 20 s, though NOW is a busy time
+    assert "error.invalid.api.key" in lines[0][1] and "environment variables" not in lines[0][1]
+
+
 def test_github_rate_limit_falls_back_to_the_raw_copy(tmp_path):
     f, broker, _ = follower(tmp_path, [intent()], limited=True)
     f.step()
