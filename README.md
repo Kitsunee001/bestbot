@@ -140,10 +140,11 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
    - the user environment variable `QTR_ENABLE_LIVE_TRADING` set to `I_ACCEPT_REAL_MONEY_RISK`;
    - choosing menu 2 and typing `I UNDERSTAND THE RISK` each time.
 
-   Every order then waits for your **YES**. An empty file named `KILL` in `state\capital\` blocks every order.
+   Every order then waits for your **YES**, unless you add `"auto_trade": true` to `config\capital.json`. An empty file named `KILL` in `state\capital\` blocks every order.
+6. **On your phone (2026-12-15):** the Android app in `android/` places the same trades by itself when your PC is off, and checks Capital.com before every order so nothing is placed twice. Setup is in `android/README.md`.
 
 ## Hosting
-See `HOSTING.md`: your own PC (free, no sign-up), GitHub Actions (what runs now: the public `bestbot` repository, with a relay that starts every check on time around the clock), or a free cloud server. The hosted copy sends the signals to your phone and never trades.
+See `HOSTING.md`: your own PC (free, no sign-up), GitHub Actions (what runs now: the public `bestbot` repository, with a relay that starts every check on time around the clock), or a free cloud server. The hosted copy sends the signals to your phone and never trades; it also publishes the orders it would place (`state/trades.json`) for the phone app.
 - **On your PC:** menu 7, or `BestBot.exe background`, runs the signals in the background. `status` shows its latest log lines, and `stop` stops it cleanly.
 - **One copy at a time:** only one copy runs signals at once. Stop the background copy before using menu 2 for orders.
 

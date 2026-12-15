@@ -135,6 +135,9 @@ def test_scheduled_runs_take_no_lock_and_allow_late_alerts(monkeypatch, tmp_path
     monkeypatch.setattr(live, "STOP", tmp_path / "STOP")
     monkeypatch.setattr(live, "RUNS", tmp_path / "runs.jsonl")
     monkeypatch.setenv("BESTBOT_SCHEDULED", "1")
+    from bestbot_core import brackets, intents
+    monkeypatch.setattr(intents, "FILE", tmp_path / "trades.json")
+    monkeypatch.setattr(brackets, "bracket_order", brackets.bracket_order)     # intents.install wraps it
     seen = {}
     orig = {k: getattr(A, k) for k in ("main", "LATE", "btc_message", "us100_message", "us100_stop_setting", "trade",
                                        "save_state", "us100_pass", "btc_pass", "btc_target")}

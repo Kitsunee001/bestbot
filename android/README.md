@@ -1,0 +1,55 @@
+# BestBot on your phone
+
+The app places BestBot's bitcoin and US Tech 100 trades on your Capital.com account by itself, and sends you a
+notification after each one. It starts when the phone starts and keeps running (a small "BestBot is trading
+automatically" notification shows it is on).
+
+## How the phone and the PC share the work
+- **The decisions** come from the hosted bot on GitHub, which runs 24/7. After each check it writes the orders it
+  would place to `state/trades.json` (`bestbot_core/intents.py`).
+- **Your PC** (BestBot.exe, option 2, with `"auto_trade": true`) computes the same decisions itself. It trades first,
+  about a minute after each check.
+- **The phone** reads `state/trades.json` every 20 seconds around the trading times. Before an entry or a bitcoin
+  order, it asks Capital.com whether that market was traded since the signal: by your PC, by you, or by a stop-loss or
+  take-profit. If it was, the phone does nothing, so nothing is placed twice. If your PC is off, the phone places the
+  order, about 6-8 minutes after the check.
+- **The order code** is the PC's own (`bot/capital_com.py`), with the same limits: $35 per order, $65 in total,
+  a $5 daily loss stop, a $0.50 worst case per US Tech 100 trade, a $10 bitcoin worst-day cap, the spread limits and the
+  portfolio halt. Ether, XRP and the event trades stay alerts only.
+- **Too late to follow:** a US Tech 100 entry more than 20 minutes old is skipped. Exits are followed for 12 hours,
+  bitcoin orders for 20 hours.
+
+## Install
+1. Open `BestBot.apk` on the phone. Allow installing apps from that source when Android asks. Google Play Protect
+   may warn that the developer is unknown (it was built for you, not for the Play Store): choose to install anyway.
+2. In Capital.com (Settings > API integrations), create **a separate API key for the phone** and give it its own
+   password. A key made in the **demo** account lets you try everything with practice money first.
+3. Open BestBot. Under **Capital.com API details**, enter the API key, your Capital.com login (email) and the key's
+   password, then **Save**. They are stored encrypted with a key that never leaves the phone.
+4. Choose **Demo account** or **Real money**.
+5. Turn on **Automatic trading**. For real money, type `I UNDERSTAND THE RISK`.
+6. Allow notifications, tap **Let BestBot run in the background**, and send a test notification.
+7. On Xiaomi, Huawei, Honor, Oppo, Vivo, OnePlus and some Samsung phones, also allow **Autostart** for BestBot (in the
+   phone's app settings). Otherwise the phone may stop it.
+
+The app keeps the phone's processor awake while it trades, so it uses more battery: keeping the phone on its charger
+is best. No phone can promise to run 100% of the time; when it can't place an order for 30 minutes, it tells you.
+
+## Build it (on the PC)
+Tools in `C:\Users\Icarus\android-build`: Java 21 (Temurin), the Android SDK (platform 35, build-tools 35.0.0),
+Gradle 8.11.1, and Python 3.14 for Chaquopy. The release signing key and its password are in that folder too
+(`bestbot-release.jks`, `signing.properties`), not in this repository. Keep them: app updates must be signed with the
+same key.
+
+```powershell
+$env:JAVA_HOME = "C:\Users\Icarus\android-build\jdk\jdk-21.0.13.1+2"
+$env:ANDROID_HOME = "C:\Users\Icarus\android-build\sdk"
+$env:BESTBOT_SIGNING = "C:\Users\Icarus\android-build\signing.properties"
+& "C:\Users\Icarus\android-build\gradle\gradle-8.11.1\bin\gradle.bat" -p android assembleRelease --no-daemon
+```
+
+The APK is `android/app/build/outputs/apk/release/app-release.apk`. The Python it runs is the repository's own files,
+copied in at build time: `bot/capital_com.py`, `phone/follower.py` and `phone/brokers.py`. They are tested by
+`tests/test_phone.py` and `tests/test_safeguards.py`.
+
+Unvalidated strategy. This is research, not investment advice.

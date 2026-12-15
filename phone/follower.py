@@ -1,0 +1,169 @@
+"""BestBot on your phone (2026-12-15; the user: "they place trades automatically and send me the notification on my
+phone"). It runs inside the Android app (android/) and, for the tests, on the PC.
+
+Every 20 seconds around the trading times (every 5 minutes otherwise) it:
+  1. reads state/trades.json from the public GitHub repository: the orders the hosted bot, which runs 24/7, decided
+     (bestbot_core/intents.py);
+  2. takes each market's newest order it hasn't handled yet. US Tech 100 entries more than 20 minutes old are skipped
+     (too late to follow), exits are followed for 12 hours, bitcoin orders for 20 hours;
+  3. before an entry or a bitcoin order, asks Capital.com whether a position on that market was opened or closed since
+     the signal: by your PC, which is faster and trades first, by you, or by a stop-loss or take-profit. If so it does
+     nothing, because the order was already handled and doing it again would double it;
+  4. sends the order with the PC's own Executor (bot/capital_com.py) and the same limits, without asking (auto_trade),
+     and each result reaches you as a notification.
+Opening orders respect the spread limit, and the hosted bot's portfolio halt blocks new risk here too.
+"""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import requests
+
+from bot import capital_com as CC
+from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
+
+REPO = "Kitsunee001/bestbot"
+FEED = f"https://api.github.com/repos/{REPO}/contents/state/trades.json"
+HALT = f"https://api.github.com/repos/{REPO}/contents/state/portfolio_halt.json"
+RAW = f"https://raw.githubusercontent.com/{REPO}/main/state/trades.json"      # fallback, cached up to 5 minutes
+HEADERS = {"Accept": "application/vnd.github.raw+json", "User-Agent": "BestBot-phone"}
+EPICS = {"bitcoin": "BTCUSD", "us100": "US100"}
+NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum"}
+MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "bitcoin": timedelta(hours=20)}
+# the limits of the user's PC (config/capital.json, 2026-12-15)
+LIMITS = {"max_order_usd": 35.0, "max_total_usd": 65.0, "daily_loss_stop": 5.0, "rebalance_min_usd": 5.0,
+          "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0, "btc_stress_drop_pct": 39.0,
+          "max_btc_stress_loss_usd": 10.0}
+ERROR_ALERT = timedelta(minutes=30)        # a problem lasting this long is sent to the phone, once
+
+
+def interval(now: datetime) -> int:
+    """Seconds to the next look: 20 during the US session (either side of daylight saving) and the bitcoin check."""
+    t = now.hour * 60 + now.minute
+    busy = (now.weekday() < 5 and 13 * 60 + 25 <= t <= 21 * 60 + 20) or 20 <= t <= 90
+    return 20 if busy else 300
+
+
+class Follower:
+    def __init__(self, home, creds: dict, live: bool, notify, status=None, http=None, api=None, clock=None):
+        self.home = Path(home)
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.notify, self.status = notify, status or (lambda text: None)
+        self.http = http or requests.Session()
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        cfg = {**CC.DEFAULTS, **LIMITS, "mode": "live" if live else "demo", "epics": dict(EPICS), "auto_trade": True}
+        self.api = api or CC.CapitalCom(CC.environment(cfg, live, {LIVE_ENV_VAR: LIVE_ENV_VALUE} if live else {}),
+                                        env=creds)
+        CC.PORTFOLIO_HALT = self.home / "portfolio_halt.json"
+        self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=notify,
+                              state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=notify)
+        self.done_file = self.home / "done.json"
+        self.done = json.loads(self.done_file.read_text()) if self.done_file.exists() else []
+        self.etag, self.intents, self.halt_checked = None, [], 0.0
+        self.failing_since, self.failure_sent = None, False
+
+    # -- what the hosted bot decided
+    def feed(self) -> list[dict]:
+        r = self.http.get(FEED, headers={**HEADERS, **({"If-None-Match": self.etag} if self.etag else {})}, timeout=20)
+        if r.status_code == 304:
+            return self.intents
+        if r.status_code in (403, 429):                 # GitHub's hourly limit: the raw copy instead
+            r = self.http.get(RAW, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
+        else:
+            self.etag = r.headers.get("ETag")
+        r.raise_for_status()
+        self.intents = json.loads(r.text).get("intents", [])
+        return self.intents
+
+    def mirror_halt(self) -> None:
+        """Every 5 minutes: the hosted bot's portfolio halt (state/portfolio_halt.json), copied to the phone."""
+        if time.monotonic() - self.halt_checked < 300 and self.halt_checked:
+            return
+        r = self.http.get(HALT, headers=HEADERS, timeout=20)
+        f = self.home / "portfolio_halt.json"
+        if r.status_code == 200:
+            f.write_text(r.text)
+        elif r.status_code == 404:
+            f.unlink(missing_ok=True)
+        else:                                           # unknown: keep the last state, look again next time
+            return
+        self.halt_checked = time.monotonic()
+
+    # -- following it
+    def traded_since(self, epic: str, since: datetime) -> bool:
+        """A position on this market opened or closed since `since` (your PC, you, a stop-loss or a take-profit)."""
+        now = self.clock()
+        fmt = "%Y-%m-%dT%H:%M:%S"
+        start = max(since, now - timedelta(hours=23, minutes=58))     # the API allows one day at most
+        acts = self.api.request("GET", "/api/v1/history/activity", params={
+            "from": start.strftime(fmt), "to": (now + timedelta(minutes=1)).strftime(fmt),
+            "filter": f"epic=={epic}"}).get("activities", [])
+        return any(a.get("type") == "POSITION" and a.get("status") != "REJECTED" for a in acts)
+
+    def handle(self, it: dict) -> None:
+        market, target = it["market"], float(it["target"])
+        kind = "bitcoin" if market == "bitcoin" else "exit" if target == 0 else "entry"
+        due, name, epic = datetime.fromisoformat(it["due"]), NAMES[market], EPICS[market]
+        if self.clock() - due > MAX_AGE[kind]:
+            self.status(f"{name}: the order of {due:%d %b %H:%M} UTC is too old to follow.")
+            return
+        if kind != "exit" and self.traded_since(epic, due - timedelta(minutes=2)):
+            self.status(f"{name}: {epic} was already traded since the signal (your PC, you or a stop); nothing to do.")
+            return
+        rules, price = self.ex.rules(epic)
+        units = target * float(it["usd"]) / price
+        if target:
+            adds = market == "us100" or units > self.ex.holdings(epic)[0] + 1e-12
+            spread = (float(rules["_offer"]) - float(rules["_bid"])) / price * 1e4
+            limit = float(it.get("max_spread_bp") or "inf")
+            if adds and spread > limit:
+                self.notify(f"BestBot: no new {epic} position", f"The spread is {spread:.1f} bp, above the {limit:g} bp "
+                            "limit (the edge is too thin at that cost).")
+                return
+        self.ex.target(name, epic, units, price, rules, f"phone, after the hosted bot: {it['reason']}",
+                       stop_frac=it.get("stop_frac"), profit_frac=it.get("profit_frac"))
+
+    def step(self) -> None:
+        intents = self.feed()
+        self.mirror_halt()
+        for market in EPICS:
+            mine = [i for i in intents if i.get("market") == market]
+            if not mine:
+                continue
+            it = max(mine, key=lambda i: i["utc"])     # only the newest decision matters
+            if it["id"] in self.done:
+                continue
+            self.handle(it)                             # an error before any order: retried on the next look
+            self.done = (self.done + [it["id"]])[-200:]
+            self.done_file.write_text(json.dumps(self.done))
+
+    def run(self, stopped=lambda: False) -> None:
+        while not stopped():
+            now = self.clock()
+            try:
+                self.step()
+                self.status(f"Last look {now:%H:%M:%S} UTC: all fine.")
+                if self.failure_sent:
+                    self.notify("BestBot is working again", "It can reach GitHub and Capital.com again.")
+                self.failing_since, self.failure_sent = None, False
+            except Exception as e:                      # never stop: try again on the next look
+                self.status(f"Last look {now:%H:%M:%S} UTC: {type(e).__name__}: {e}"[:300])
+                self.failing_since = self.failing_since or now
+                if now - self.failing_since > ERROR_ALERT and not self.failure_sent:
+                    self.failure_sent = True
+                    self.notify("BestBot: can't place trades", f"For {ERROR_ALERT.seconds // 60} minutes: "
+                                f"{type(e).__name__}: {e}"[:300])
+            wake = time.monotonic() + interval(now)
+            while time.monotonic() < wake and not stopped():
+                time.sleep(1)
+
+
+def start(bridge, home: str, key: str, identifier: str, password: str, live: bool) -> None:
+    """Called by the Android app (BotService) on its own thread; returns when the app asks it to stop."""
+    creds = {"CAPITAL_API_KEY": key, "CAPITAL_IDENTIFIER": identifier, "CAPITAL_API_PASSWORD": password}
+    f = Follower(home, creds, bool(live), notify=lambda title, text: bridge.alert(str(title), str(text)),
+                 status=lambda text: bridge.status(str(text)))
+    f.run(stopped=lambda: bool(bridge.stopped()))

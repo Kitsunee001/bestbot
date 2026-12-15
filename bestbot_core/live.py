@@ -414,9 +414,10 @@ def run(argv: list[str], execute: bool = False) -> None:
         spread_filter(A, s)
         stop_on_request(A)
         if scheduled:                               # the hosted copy: one "still running" summary a day (2026-12-09)
-            from bestbot_core import daily_summary
+            from bestbot_core import daily_summary, intents
             if daily_summary.enabled():
                 daily_summary.install(A, s)
+            intents.install(A, s)                   # its would-be orders, for the phone app (2026-12-15)
         from bestbot_core import backup_prices      # bitcoin prices: Coinbase fills the days Yahoo misses (2026-12-09)
         A.CT.fetch_forward = backup_prices.with_backup(getattr(A.CT.fetch_forward, "__wrapped__",
                                                                A.CT.fetch_forward))

@@ -1,0 +1,193 @@
+"""The phone app's trading loop (phone/follower.py, 2026-12-15): it follows the hosted bot's orders with the PC's own
+Executor, never twice. Every broker call goes to the fake broker of test_safeguards.py; GitHub is faked too."""
+import json
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from bot import brokers
+from bot import capital_com as CC
+from phone import brokers as shim
+from phone import follower as F
+from test_safeguards import BTC_RULES, RULES, Broker
+
+NOW = datetime(2026, 12, 16, 15, 36, tzinfo=timezone.utc)          # 10:36 New York
+
+
+class Account(Broker):
+    """The fake broker, plus the activity history and the market rules the follower reads."""
+    acts: list = []
+
+    def request(self, method, path, **kw):
+        assert (method, path) == ("GET", "/api/v1/history/activity")
+        epic = kw["params"]["filter"].split("==")[1]
+        return {"activities": [a for a in self.acts if a["epic"] == epic]}
+
+    def market(self, epic):
+        m = super().market(epic)
+        rules = dict(BTC_RULES if epic == "BTCUSD" else RULES)
+        return {**m, "dealingRules": {k: v for k, v in rules.items() if not k.startswith("_")},
+                "instrument": {"lotSize": 1}, "snapshot": {**m["snapshot"], "marketStatus": "TRADEABLE"}}
+
+
+class GitHub:
+    """api.github.com and raw.githubusercontent.com: the trades file, then 304s while it doesn't change."""
+
+    def __init__(self, intents, halt=False, limited=False):
+        self.intents, self.halt, self.limited, self.calls = intents, halt, limited, []
+
+    def get(self, url, headers=None, timeout=None):
+        self.calls.append(url)
+        if url == F.HALT:
+            return Reply(200 if self.halt else 404, '{"since": "2026-12-16", "reason": "test"}')
+        if url == F.FEED and self.limited:
+            return Reply(403, "rate limited")
+        if url == F.FEED and (headers or {}).get("If-None-Match") == "v1":
+            return Reply(304, "")
+        return Reply(200, json.dumps({"intents": self.intents}), {"ETag": "v1"})
+
+
+class Reply:
+    def __init__(self, status, text, headers=None):
+        self.status_code, self.text, self.headers = status, text, headers or {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+def intent(market="us100", target=1, minutes_ago=6, **kw):
+    due = NOW - timedelta(minutes=minutes_ago)
+    return {"id": f"{market} {due.isoformat()} {target:+.6f}", "market": market, "target": target,
+            "usd": 40.0 if market == "us100" else 9.0, "due": due.isoformat(), "utc": (due + timedelta(minutes=5)).isoformat(),
+            "reason": "10:30 New York check", "stop_frac": 0.005 if target and market == "us100" else None,
+            "profit_frac": 0.015 if target and market == "us100" else None,
+            "max_spread_bp": 3.0 if market == "us100" else 50.0, **kw}
+
+
+@pytest.fixture(autouse=True)
+def restore_halt_path(monkeypatch):
+    monkeypatch.setattr(CC, "PORTFOLIO_HALT", CC.PORTFOLIO_HALT)        # the follower points it at the phone's folder
+
+
+def follower(tmp_path, intents, broker=None, **gh):
+    broker = broker or Account()
+    broker.acts = []
+    sent = []
+    f = F.Follower(tmp_path / "home", {}, live=False, notify=lambda t, b: sent.append((t, b)), http=GitHub(intents, **gh),
+                   api=broker, clock=lambda: NOW)
+    return f, broker, sent
+
+
+def test_a_fresh_entry_is_placed_once_with_its_stop_and_take_profit(tmp_path):
+    f, broker, sent = follower(tmp_path, [intent()])
+    f.step()
+    assert broker.opened == [{"epic": "US100", "direction": "BUY", "size": 0.001, "stop": 125.0, "profit": 375.0}]
+    assert sent[-1][0] == "BestBot bought 0.001 US100"
+    f.step()                                                             # the same order again: nothing
+    assert len(broker.opened) == 1 and f.http.calls.count(F.FEED) == 2
+
+
+def test_nothing_twice_when_the_pc_or_you_already_traded(tmp_path):
+    f, broker, sent = follower(tmp_path, [intent()])
+    broker.acts = [{"epic": "US100", "type": "POSITION", "status": "ACCEPTED", "source": "USER"}]
+    f.step()
+    assert broker.opened == [] and sent == []
+    f2, broker2, _ = follower(tmp_path / "b", [intent()])
+    broker2.acts = [{"epic": "US100", "type": "POSITION", "status": "REJECTED", "source": "USER"},   # nothing done
+                    {"epic": "BTCUSD", "type": "POSITION", "status": "ACCEPTED"}]                   # another market
+    f2.step()
+    assert len(broker2.opened) == 1
+
+
+def test_too_late_entries_are_skipped_but_exits_and_bitcoin_still_follow(tmp_path):
+    f, broker, _ = follower(tmp_path, [intent(minutes_ago=25)])
+    f.step()
+    assert broker.opened == []
+    held = Account(held=[("US100", "D7", "BUY", 0.001)])
+    f, broker, sent = follower(tmp_path / "x", [intent(target=0, minutes_ago=200)], broker=held)
+    f.step()
+    assert broker.closed == ["D7"] and sent[-1][0] == "BestBot closed your long 0.001 US100"
+    f, broker, _ = follower(tmp_path / "btc", [intent("bitcoin", 5 / 9, minutes_ago=600)])
+    f.step()
+    assert broker.opened[-1]["epic"] == "BTCUSD" and broker.opened[-1]["size"] == pytest.approx(0.0001)
+
+
+def test_only_the_newest_order_of_each_market_counts(tmp_path):
+    old, new = intent(minutes_ago=200), intent(target=0, minutes_ago=6)
+    f, broker, _ = follower(tmp_path, [old, new], broker=Account(held=[("US100", "D1", "BUY", 0.001)]))
+    f.step()
+    assert broker.opened == [] and broker.closed == ["D1"]
+
+
+def test_a_wide_spread_blocks_the_entry(tmp_path):
+    f, broker, sent = follower(tmp_path, [intent(max_spread_bp=0.1)])
+    f.step()
+    assert broker.opened == [] and "spread" in sent[-1][1]
+
+
+def test_the_hosted_halt_blocks_new_risk_on_the_phone(tmp_path):
+    f, broker, _ = follower(tmp_path, [intent()], halt=True)
+    f.step()
+    assert broker.opened == [] and (tmp_path / "home" / "portfolio_halt.json").exists()
+
+
+def test_an_error_before_any_order_is_retried(tmp_path):
+    f, broker, _ = follower(tmp_path, [intent()])
+
+    def down(*a, **k):
+        raise RuntimeError("Capital.com unreachable")
+
+    f.api.request = down
+    with pytest.raises(RuntimeError):
+        f.step()
+    assert broker.opened == [] and f.done == []
+    del f.api.request                                                    # back up: the order goes on the next look
+    f.step()
+    assert len(broker.opened) == 1
+
+
+def test_github_rate_limit_falls_back_to_the_raw_copy(tmp_path):
+    f, broker, _ = follower(tmp_path, [intent()], limited=True)
+    f.step()
+    assert F.RAW in f.http.calls and len(broker.opened) == 1
+
+
+def test_busy_hours_are_looked_at_every_20_seconds():
+    assert F.interval(datetime(2026, 12, 16, 15, 5, tzinfo=timezone.utc)) == 20      # Wednesday 10:05 New York
+    assert F.interval(datetime(2026, 12, 16, 0, 30, tzinfo=timezone.utc)) == 20      # the bitcoin check
+    assert F.interval(datetime(2026, 12, 19, 15, 5, tzinfo=timezone.utc)) == 300     # Saturday
+    assert F.interval(datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc)) == 300
+
+
+def test_the_android_entry_point_uses_the_bridge_and_stops_when_asked(tmp_path, monkeypatch):
+    class AppBridge:                                                     # what BotService passes (Bridge.java)
+        def __init__(self):
+            self.alerts, self.lines, self.asked = [], [], 0
+
+        def alert(self, title, text):
+            self.alerts.append((title, text))
+
+        def status(self, text):
+            self.lines.append(text)
+
+        def stopped(self):
+            self.asked += 1
+            return self.asked > 1                                        # one look, then stop
+
+    monkeypatch.setattr(F.Follower, "step", lambda self: self.notify("BestBot bought 0.001 US100", "filled"))
+    b = AppBridge()
+    F.start(b, str(tmp_path / "home"), "k", "me@example.com", "pw", False)
+    assert b.alerts == [("BestBot bought 0.001 US100", "filled")] and "all fine" in b.lines[-1]
+
+
+def test_the_phone_shim_matches_the_real_switch():
+    assert (shim.LIVE_ENV_VAR, shim.LIVE_ENV_VALUE) == (brokers.LIVE_ENV_VAR, brokers.LIVE_ENV_VALUE)
+    with pytest.raises(CC.LiveNotAuthorized):                            # real money still needs the switches
+        CC.environment({"mode": "live"}, False, {})
