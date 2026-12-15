@@ -133,3 +133,21 @@ after Holm correction.
   (`tools/build_exe.py`, research venv). The hosted copy doesn't need it.
 - **Manual steps:** none. Optionally, add `"portfolio_limits"` to `config/bot.json` to change the halt limits.
 - **Revert:** `git revert 567ca69`. A halt can also be cleared by deleting `state/portfolio_halt.json`.
+
+## F. After the first live runs (2026-12-15): bugs found on real data, all fixed
+The replays used saved sessions. The first hosted runs met data the replays didn't have:
+- **False crypto data warnings (567f3d3).**
+  - The bug: at the 00:25 UTC check, Yahoo's daily file always lacks the day before, and the Coinbase backup fills it. The gate re-read Yahoo's raw file without that fill. So it compared Yahoo's close from two days back with Coinbase's close for yesterday.
+  - The effect: after Monday's 4-6% drop it blocked the bitcoin, ether and XRP passes. It would have done so on any night with a move over 2%. The blocked signals were all "no change, hold 0%".
+  - The fix: the gate now checks the close the target actually used. A hosted run confirmed it.
+- **Month-end alert never firing (c611351).**
+  - The bug: Yahoo returned IEF's 2026-12-14 row without prices. A NaN month-to-date return never compares below -2%, so the check would have recorded "no trade this month".
+  - Why it matters now: December is live, with US 500 at -4.2% and US Tech 100 at -3.2% against IEF to the 11 December close.
+  - The fix: rows without prices are dropped, so a missing close makes the next check retry.
+- **A last day without a price passed the crypto gate (19dc924).** The coin targets fill missing prices with 0, so an empty last row would read as a crash and could send a false SELL. The gate now flags it.
+- **"BUY" alerts that meant "nothing to buy" (bc4a424).** At $40 of US Tech 100 money, every Fed-day, pre-holiday and month-end leg is below Capital.com's minimum. These alerts now say "no trade at your size", aren't pushed, and send no exit reminder, so nothing invites rounding up.
+- **Checked and fine:**
+  - The holiday stretch: the 24 December exit at 12:30-13:00 New York (early close), then 28-31 December and 14-15 January.
+  - The paper tests, which skip early closes.
+  - The relay's punctuality: median start 0.5 minutes after each slot since 9 December.
+  - The 2027 Fed dates, read verbatim from federalreserve.gov.
