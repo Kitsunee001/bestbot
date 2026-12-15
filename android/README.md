@@ -35,7 +35,11 @@ automatically" notification shows it is on).
 **If the login fails**, the status line shows Capital.com's reason. Nothing is needed on the PC. Check these:
 - The password is the API key's own password, set when the key was made, not your account password.
 - The login is your Capital.com email.
-- The key is complete and switched on (not paused or expired) in Settings > API integrations.
+- The key is complete and switched on (not paused or expired) in Settings > API integrations. The key is the long
+  code Capital.com shows once, right after you generate it: not the key's name, and not its password. BestBot shows
+  the key as you type it, and its length after Save.
+- A brand-new key can take a minute to work. After a refusal, Capital.com doesn't check the same key again for up to
+  a minute.
 - The key suits the account you chose. Capital.com doesn't say whether a real-account key also works on the demo
   server. If `error.invalid.api.key` shows with Demo chosen, make a key while the platform is switched to your demo
   account.

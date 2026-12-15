@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
 
         LinearLayout cred = card(col);
         cred.addView(text("Capital.com API details", 17, TEXT, true));
-        key = field("API key", true);
+        key = field("API key", false);              // visible: a mistyped or wrong paste must be seen
         login = field("Login (your Capital.com email)", false);
         password = field("API key's own password", true);
         cred.addView(key);
@@ -174,7 +174,8 @@ public class MainActivity extends Activity {
         pill.setBackground(round(on ? (live ? RED : GREEN) : FIELD, 40));
         status.setText(on ? p.getString("status", "Starting…") : "Automatic trading is off. Nothing is traded from this phone.");
         lastAlert.setText("Last notification: " + p.getString("last_alert", "none yet"));
-        saved.setText(Store.hasCredentials(this) ? "Details saved ✓ (type new ones to replace them)" : "No details saved yet.");
+        saved.setText(Store.hasCredentials(this) ? "Details saved ✓ API key: " + p.getString("key_hint", "save again to see")
+                + " (type new ones to replace them)" : "No details saved yet.");
         updating = false;
     }
 
@@ -189,6 +190,9 @@ public class MainActivity extends Activity {
             Store.putSecret(this, Store.KEY, k);
             Store.putSecret(this, Store.LOGIN, l);
             Store.putSecret(this, Store.PASSWORD, pw);
+            // its length, never its characters: enough to spot a key name, a password or extra text pasted instead
+            Store.prefs(this).edit().putString("key_hint", k.length() + " characters"
+                    + (k.matches("(?s).*\\s.*") ? ", with a space inside: not a key" : "")).apply();
         } catch (Exception e) {
             toast("Couldn't save: " + e.getMessage());
             return;
