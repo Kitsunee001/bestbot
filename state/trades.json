@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-16T00:25:31+00:00",
+ "updated": "2026-12-16T06:21:38+00:00",
  "intents": [
   {
    "id": "bitcoin 2026-12-15T14:35:48+00:00 +0.000000",
@@ -248,6 +248,18 @@
    "usd": 9.0,
    "due": "2026-12-16T00:25:31+00:00",
    "utc": "2026-12-16T00:25:31+00:00",
+   "reason": "target 0% after the 2026-12-15 close",
+   "stop_frac": null,
+   "profit_frac": null,
+   "max_spread_bp": 50
+  },
+  {
+   "id": "bitcoin 2026-12-16T06:21:38+00:00 +0.000000",
+   "market": "bitcoin",
+   "target": 0.0,
+   "usd": 9.0,
+   "due": "2026-12-16T06:21:38+00:00",
+   "utc": "2026-12-16T06:21:38+00:00",
    "reason": "target 0% after the 2026-12-15 close",
    "stop_frac": null,
    "profit_frac": null,
