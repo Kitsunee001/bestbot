@@ -98,7 +98,7 @@ def test_nothing_twice_when_the_pc_or_you_already_traded(tmp_path):
     f, broker, sent = follower(tmp_path, [intent()])
     broker.acts = [{"epic": "US100", "type": "POSITION", "status": "ACCEPTED", "source": "USER"}]
     f.step()
-    assert broker.opened == [] and sent == []
+    assert broker.opened == [] and len(sent) == 1 and "already traded" in sent[0][1]
     f2, broker2, _ = follower(tmp_path / "b", [intent()])
     broker2.acts = [{"epic": "US100", "type": "POSITION", "status": "REJECTED", "source": "USER"},   # nothing done
                     {"epic": "BTCUSD", "type": "POSITION", "status": "ACCEPTED"}]                   # another market
@@ -107,9 +107,9 @@ def test_nothing_twice_when_the_pc_or_you_already_traded(tmp_path):
 
 
 def test_too_late_entries_are_skipped_but_exits_and_bitcoin_still_follow(tmp_path):
-    f, broker, _ = follower(tmp_path, [intent(minutes_ago=25)])
+    f, broker, sent = follower(tmp_path, [intent(minutes_ago=25)])
     f.step()
-    assert broker.opened == []
+    assert broker.opened == [] and "too old" in sent[-1][1]
     held = Account(held=[("US100", "D7", "BUY", 0.001)])
     f, broker, sent = follower(tmp_path / "x", [intent(target=0, minutes_ago=200)], broker=held)
     f.step()
@@ -133,9 +133,10 @@ def test_a_wide_spread_blocks_the_entry(tmp_path):
 
 
 def test_the_hosted_halt_blocks_new_risk_on_the_phone(tmp_path):
-    f, broker, _ = follower(tmp_path, [intent()], halt=True)
+    f, broker, sent = follower(tmp_path, [intent()], halt=True)
     f.step()
     assert broker.opened == [] and (tmp_path / "home" / "portfolio_halt.json").exists()
+    assert len(sent) == 1 and "portfolio halt" in sent[0][1]          # the Executor's reason, sent to the phone
 
 
 def test_an_error_before_any_order_is_retried(tmp_path):
@@ -151,6 +152,28 @@ def test_an_error_before_any_order_is_retried(tmp_path):
     del f.api.request                                                    # back up: the order goes on the next look
     f.step()
     assert len(broker.opened) == 1
+
+
+def test_a_skipped_signal_is_told_once_with_the_reason(tmp_path):
+    f, broker, sent = follower(tmp_path, [intent("bitcoin", 0, minutes_ago=30)])
+    f.step()                                                             # hold nothing, nothing held: nothing to say
+    assert sent == []
+    for minutes_ago in (30, 0):                                          # the same buy, published again 30 minutes on
+        f.http.intents, f.etag = [intent("bitcoin", 0.1, minutes_ago=minutes_ago)], None   # $0.90: below one step
+        f.step()
+    assert broker.opened == [] and len(sent) == 1 and "minimum deal size" in sent[0][1]
+
+    def down(*a, **k):
+        raise RuntimeError("Capital.com unreachable")
+
+    f, broker, sent = follower(tmp_path / "e", [intent()])
+    f.api.request = down
+    with pytest.raises(RuntimeError):
+        f.step()
+    f.clock = lambda: NOW + timedelta(minutes=30)                        # still unanswered when the entry is too old
+    f.step()
+    assert broker.opened == [] and len(sent) == 1
+    assert "too old" in sent[0][1] and "Capital.com unreachable" in sent[0][1]
 
 
 def test_a_refused_login_says_why_and_waits_five_minutes(tmp_path, monkeypatch):

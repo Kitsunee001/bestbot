@@ -12,9 +12,13 @@ Every 20 seconds around the trading times (every 5 minutes otherwise) it:
   4. sends the order with the PC's own Executor (bot/capital_com.py) and the same limits, without asking (auto_trade),
      and each result reaches you as a notification.
 Opening orders respect the spread limit, and the hosted bot's portfolio halt blocks new risk here too.
+A signal it doesn't follow (too old, already traded, refused by a limit) is told to you once, with the reason
+(2026-12-18: the user missed a US Tech 100 entry and the phone hadn't said why).
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import time
 from datetime import datetime, timedelta, timezone
@@ -51,19 +55,25 @@ class Follower:
     def __init__(self, home, creds: dict, live: bool, notify, status=None, http=None, api=None, clock=None):
         self.home = Path(home)
         self.home.mkdir(parents=True, exist_ok=True)
-        self.notify, self.status = notify, status or (lambda text: None)
+        self.status, self.sent = status or (lambda text: None), 0
+
+        def tell(title, text):                          # counted, so a skip the Executor already reported isn't told twice
+            self.sent += 1
+            notify(title, text)
+        self.notify = tell
         self.http = http or requests.Session()
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         cfg = {**CC.DEFAULTS, **LIMITS, "mode": "live" if live else "demo", "epics": dict(EPICS), "auto_trade": True}
         self.api = api or CC.CapitalCom(CC.environment(cfg, live, {LIVE_ENV_VAR: LIVE_ENV_VALUE} if live else {}),
                                         env=creds)
         CC.PORTFOLIO_HALT = self.home / "portfolio_halt.json"
-        self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=notify,
-                              state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=notify)
+        self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=tell,
+                              state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=tell)
         self.done_file = self.home / "done.json"
         self.done = json.loads(self.done_file.read_text()) if self.done_file.exists() else []
         self.etag, self.intents, self.halt_checked, self.checked = None, [], 0.0, False
         self.failing_since, self.failure_sent = None, False
+        self.errors, self.last_target = {}, {}         # each signal's last error; each market's last decision handled
 
     # -- what the hosted bot decided
     def feed(self) -> list[dict]:
@@ -106,16 +116,16 @@ class Follower:
             "filter": f"epic=={epic}"}).get("activities", [])
         return any(a.get("type") == "POSITION" and a.get("status") != "REJECTED" for a in acts)
 
-    def handle(self, it: dict) -> None:
+    def handle(self, it: dict, news: bool) -> None:
         market, target = it["market"], float(it["target"])
         kind = "exit" if market == "us100" and target == 0 else "entry" if market == "us100" else "coin"
         due, name, epic = datetime.fromisoformat(it["due"]), NAMES[market], EPICS[market]
         if self.clock() - due > MAX_AGE[kind]:
-            self.status(f"{name}: the order of {due:%d %b %H:%M} UTC is too old to follow.")
-            return
+            error = self.errors.pop(it["id"], None)
+            return self.skipped(news, name, due, "too old to follow" + (f"; it kept failing: {error}" if error else ""))
         if kind != "exit" and self.traded_since(epic, due - timedelta(minutes=2)):
-            self.status(f"{name}: {epic} was already traded since the signal (your PC, you or a stop); nothing to do.")
-            return
+            return self.skipped(news, name, due, f"{epic} was already traded since the signal (your PC, you or a stop), "
+                                                 "so nothing was done")
         rules, price = self.ex.rules(epic)
         units = target * float(it["usd"]) / price
         if target:
@@ -126,8 +136,16 @@ class Follower:
                 self.notify(f"BestBot: no new {epic} position", f"The spread is {spread:.1f} bp, above the {limit:g} bp "
                             "limit (the edge is too thin at that cost).")
                 return
-        self.ex.target(name, epic, units, price, rules, f"phone, after the hosted bot: {it['reason']}",
-                       stop_frac=it.get("stop_frac"), profit_frac=it.get("profit_frac"))
+        out, sent = io.StringIO(), self.sent
+        with contextlib.redirect_stdout(out):           # the Executor prints why it sends nothing; a phone has no console
+            done = self.ex.target(name, epic, units, price, rules, f"phone, after the hosted bot: {it['reason']}",
+                                  stop_frac=it.get("stop_frac"), profit_frac=it.get("profit_frac"))
+        if not done and self.sent == sent and out.getvalue().strip():
+            self.skipped(news, name, due, " ".join(out.getvalue().split()))
+
+    def skipped(self, news: bool, name: str, due: datetime, why: str) -> None:
+        if news:                                        # bitcoin's unchanged decision is published again every 30 minutes
+            self.notify(f"BestBot didn't trade: {name}", f"Signal of {due:%d %b %H:%M} UTC: {why}")
 
     def step(self) -> None:
         if not self.checked:                            # the saved details are tried at once, not when an order is due
@@ -142,7 +160,13 @@ class Follower:
             it = max(mine, key=lambda i: i["utc"])     # only the newest decision matters
             if it["id"] in self.done:
                 continue
-            self.handle(it)                             # an error before any order: retried on the next look
+            news = market == "us100" or it["target"] != self.last_target.get(market)
+            try:
+                self.handle(it, news)                   # an error before any order: retried on the next look
+            except Exception as e:
+                self.errors[it["id"]] = f"{type(e).__name__}: {e}"
+                raise
+            self.last_target[market] = it["target"]
             self.done = (self.done + [it["id"]])[-200:]
             self.done_file.write_text(json.dumps(self.done))
 
