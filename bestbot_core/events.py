@@ -12,6 +12,11 @@ edges, 2010-2026, with Capital.com costs. Sharpe for 2010-18 / 2019-22 / 2023-26
     month-to-date return (to the previous close) trails 7-10 year Treasuries (IEF) by more than 2%, buy it before
     the close and sell at the month's last close. US 500 and US Tech 100 are checked separately (half the money
     each). 0.88 / 0.08 / 0.57; about +0.9% a trade, 2-3 times a year per index. Worst trade: -5.2% (February 2020).
+  TURN OF THE MONTH (iteration 38, 2026-12-18, the user: "add anything that's profitable"): buy US 500 before the
+    close of each month's last session, sell before the close of the next month's 3rd session. On SPY, after costs
+    and an overnight fee: Sharpe 0.54 in 1994-2012, 0.40 in 2013-26, about +0.34% a trade, 61% of trades won since
+    2010. NOT a PASS: p = 0.067 before, 0.67 after the correction for 10 ideas tried, so it may be luck. Worst trade
+    since 2010: -6.4% (January 2018). The month-end trade sells at the same close it buys.
   All are in-sample results that trade only a few times a year, so a year of paper trading can't confirm them.
 SIZE: your US Tech 100 money (account x US weight x US leverage, the same dollars as the bracket trades), split
   equally between the indices. A leg below Capital.com's minimum size is skipped, never rounded up. When every leg is
@@ -42,7 +47,9 @@ RULES = {"fomc": {"name": "Fed day", "legs": ("US500", "US100"), "worst": 0.0172
          "holiday": {"name": "Pre-holiday", "legs": ("US500", "US100", "US2000", "US30"), "worst": 0.0342,
                      "why": "Stocks have tended to rise on the last session before a market holiday"},
          "monthend": {"name": "Month-end", "legs": ("US500", "US100"), "worst": 0.0518, "it": 34,
-                      "why": "Stocks lag bonds this month, and pension funds tend to rebalance into stocks at month-end"}}
+                      "why": "Stocks lag bonds this month, and pension funds tend to rebalance into stocks at month-end"},
+         "tom": {"name": "Turn of the month", "legs": ("US500",), "worst": 0.0637, "it": 38, "verdict": "NOT PROVEN",
+                 "why": "Stocks have tended to rise over the first sessions of a new month"}}
 LAG = -0.02                                         # month-end: the index trails IEF by more than 2% month to date
 LABEL = {"US500": "US 500", "US100": "US Tech 100", "US2000": "US Russell 2000", "US30": "US Wall Street 30 (Dow)"}
 WARN_DAYS = 60
@@ -87,6 +94,11 @@ def trades(start: pd.Timestamp, end: pd.Timestamp) -> list[dict]:
         if len(days) > 4 and start <= days[-1] <= end:
             c = close_minute(days[-1])
             out.append({"id": f"monthend {days[-1].date()}", "rule": "monthend", "entry": days[-4], "exit": days[-1],
+                        "sell_from": c - 30, "sell_by": c - 1})
+        nxt = nyse.sessions((m + 1).start_time, (m + 1).end_time.normalize())
+        if len(days) and len(nxt) >= 3 and start <= nxt[2] <= end:
+            c = close_minute(nxt[2])
+            out.append({"id": f"tom {days[-1].date()}", "rule": "tom", "entry": days[-1], "exit": nxt[2],
                         "sell_from": c - 30, "sell_by": c - 1})
     return sorted(out, key=lambda t: (t["entry"], t["id"]))
 
@@ -170,7 +182,7 @@ def entry_message(t: dict, usd: float, levels: dict, legs=None, note: str = "") 
     first = "Close any US Tech 100 bracket trade still open first (it ends at the close anyway). "
     title = f"{r['name']}: BUY {names} before the {hhmm(c)} close"
     split = "split equally" if len(r["legs"]) == len(legs) else f"1/{len(r['legs'])} each"
-    body = (f"{r['why']}{note} (iteration {r.get('it', 33)}, PASS). Buy before {hhmm(c)} New York today ({paris(t['entry'], c)} Paris). {first}"
+    body = (f"{r['why']}{note} (iteration {r.get('it', 33)}, {r.get('verdict', 'PASS')}). Buy before {hhmm(c)} New York today ({paris(t['entry'], c)} Paris). {first}"
             f"{sell}; BestBot will remind you. Size (your US Tech 100 money, ${usd:,.0f}, {split}): {size}. "
             f"{worst} Held {nights} night{'s' if nights > 1 else ''}: about 0.02% of the position a night in "
             f"overnight fees if your index leverage is above 1:1, nothing at 1:1.{hedge} {FOOT}")
@@ -187,7 +199,7 @@ def exit_message(t: dict, now_minute: int, today: pd.Timestamp, legs=None) -> tu
                 f"The planned exit was before {by} on {t['exit'].date()}. Close the positions you bought on "
                 f"{t['entry'].date()} for this trade now. {FOOT}")
     why = {"fomc": "the Fed's statement comes at 14:00", "holiday": "the market closes for the holiday",
-           "monthend": "the month ends"}[t["rule"]]
+           "monthend": "the month ends", "tom": "the turn-of-the-month days are over"}[t["rule"]]
     return (f"{r['name']}: SELL {legs} before {hhmm(t['sell_by'] + 1)} New York",
             f"Close the positions you bought on {t['entry'].date()} for this trade before {by}; {why}. {FOOT}")
 
@@ -239,7 +251,7 @@ def event_pass(st: dict, out, now_ny: pd.Timestamp, usd: float, levels=index_lev
 
 
 def wrap_us_pass(A, s: dict, pass_fn=event_pass) -> None:
-    """Check the Fed-day, pre-holiday and month-end trades before each US Tech 100 pass (bot.alerts unchanged)."""
+    """Check the Fed-day, pre-holiday, month-end and turn-of-the-month trades before each US Tech 100 pass (bot.alerts unchanged)."""
     if not enabled():
         return
     us_pass = A.us100_pass
