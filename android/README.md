@@ -18,6 +18,9 @@ automatically" notification shows it is on).
   portfolio halt. Ether, XRP and the event trades stay alerts only.
 - **Too late to follow:** a US Tech 100 entry more than 20 minutes old is skipped. Exits are followed for 12 hours,
   bitcoin orders for 20 hours.
+- **Skipped signals are told (1.4):** when the phone doesn't follow a signal, a "BestBot didn't trade" notification
+  says why: too old (with the error that kept it from trading in time, if any), already traded since the signal, or
+  refused by a limit. A bitcoin decision is told once, not each time the hosted bot publishes it again.
 
 ## Install
 1. Open `BestBot.apk` on the phone. Allow installing apps from that source when Android asks. Google Play Protect
