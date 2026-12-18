@@ -122,3 +122,39 @@ def test_replay_of_a_saved_day_sends_entry_and_exit():
     assert "us100" in kinds and "us100_exit" in kinds
     entry = next(b for k, _, b in sent if k == "us100")
     assert "Set a stop-loss" in entry and "take-profit" in entry
+
+
+@pytest.mark.parametrize("end", ["16:00", "15:30"])
+def test_flat_at_1530_opens_nothing_at_the_last_check_and_closes_at_1530(end, monkeypatch):
+    """us100_exit_time "15:30" (2026-12-18): no entry at the 15:30 check; an open trade closes from 15:30 on."""
+    from bestbot_core import live
+    from bot import alerts as A
+
+    def check(self, date, k):                        # a long at 15:00 or at 15:30, nothing else
+        old, self.pos = self.pos, (1 if k in (want_k, ) and self.pos == 0 else self.pos)
+        if self.pos and self.entry_bar is None:
+            self.entry_bar, self.entry_sigma = k + 1, 0.005
+        self.last_bar = k + 1
+        return old, self.pos, {"time": P.check_time(k), "price": 600.0, "upper": 599.0, "lower": 590.0,
+                               "average": 595.0, "sigma": 0.005, "exit": None, "stopped": None}
+
+    class Feed:
+        def ready(self, *a):
+            return True
+
+    monkeypatch.setattr(B.US100Bracket, "check", check)
+    monkeypatch.setattr(A, "trade", lambda *a, **k: None)
+    s = {**live.settings(), "us100_exit_time": end, "us100_gap_filter": False}
+    for want_k, at in ((359, "15:30"), (329, "15:00")):
+        sent = []
+        out = type("O", (), {"send": lambda self, t, b, k, e=None, push=True: sent.append((k, t))})()
+        st = {}
+        now = pd.Timestamp("2026-12-17 15:36" if end == "15:30" else "2026-12-17 15:46", tz="America/New_York")
+        B.make_pass(s)(st, out, 40.0, Feed(), now, None, 1.0)
+        entries = [t for k, t in sent if k == "us100"]
+        closes = [t for k, t in sent if k == "us100_close"]
+        if at == "15:30" and end == "15:30":
+            assert entries == [] and closes == [] and st["us_pos"] == 0
+        else:
+            assert len(entries) == 1 and len(closes) == 1 and st["us_pos"] == 0
+            assert ("15:30 NY" in closes[0]) == (end == "15:30")

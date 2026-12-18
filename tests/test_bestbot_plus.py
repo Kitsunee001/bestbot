@@ -106,7 +106,7 @@ def test_the_coins_run_right_after_the_bitcoin_check():
     calls = []
     A = types.SimpleNamespace(btc_pass=lambda st, out, usd, now, force=False, ex=None: calls.append(("btc", usd)))
     live._ORIG.pop("btc_pass", None)
-    AC.wrap_btc_pass(A, {"alt_usd": {"ETH-USD": 1.5}}, alt_pass=lambda st, out, now, force: calls.append(("alt",)))
+    AC.wrap_btc_pass(A, {"alt_usd": {"ETH-USD": 1.5}}, alt_pass=lambda st, out, now, force, ex=None: calls.append(("alt",)))
     A.btc_pass({}, Out(), 9.0, pd.Timestamp("2026-12-08 00:30", tz="UTC"))
     assert calls == [("btc", 9.0), ("alt",)]
     AC.wrap_btc_pass(A, {"alt_usd": {}})                            # no coins set: back to the plain bitcoin check
@@ -120,3 +120,12 @@ def test_the_coins_run_right_after_the_bitcoin_check():
 def test_coin_target_on_saved_data():
     t = AC.coin_target("ETH-USD", refresh=False)
     assert 0.0 <= t["share"] <= 1.0 and len(t["long"]) + len(t["short"]) <= 9 and t["close"] > 0
+
+
+def test_coin_targets_go_to_the_order_path_for_the_phone():
+    """2026-12-18: each daily coin target goes through A.trade, which the hosted copy publishes to state/trades.json."""
+    orders = []
+    A = types.SimpleNamespace(trade=lambda ex, key, name, target, usd, reason: orders.append((key, target, usd)))
+    p = AC.make_pass({"alt_usd": {"ETH-USD": 1.5, "XRP-USD": 1.5}}, fake_target({"ETH-USD": 1.0, "XRP-USD": 0.0}), A=A)
+    p({}, Out(), pd.Timestamp("2026-12-08 00:30", tz="UTC"))
+    assert orders == [("ETH-USD", 1.0, 1.5), ("XRP-USD", 0.0, 1.5)]

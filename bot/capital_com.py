@@ -47,6 +47,8 @@ LIVE-TRADING SAFEGUARDS (2026-12-07, user request), all settings in config/capit
       - Bitcoin has no stop-loss in this strategy. Its worst case is the loss if it repeated its worst day
         ("btc_stress_drop_pct": 39, i.e. 12 March 2020, low vs the previous close) plus the spread and one night's
         fee. It must stay under "max_btc_stress_loss_usd" for the whole bitcoin position after the order.
+      - Ether and XRP (2026-12-18, the user's go-ahead) follow bitcoin's trend rule, also without a stop-loss: the same
+        cap, with their own worst days (COIN_WORST_DAY_PCT).
       - Any other position without a stop-loss isn't opened.
   - Daily loss stop.
       - Today's result (since 00:00 UTC, in the account's currency) is the equity change since the bot's first look
@@ -87,6 +89,7 @@ DEFAULTS = {"mode": "demo", "epics": {"bitcoin": "", "us100": ""}, "max_order_us
             "auto_trade": False,
             "us100_stop_sigma": 0, "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0,
             "btc_stress_drop_pct": 39.0, "max_btc_stress_loss_usd": 10.0}
+COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0}   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
 TRADING_TX = {"TRADE", "SWAP", "TRADE_COMMISSION", "TRADE_COMMISSION_GSL", "FX_COMMISSION", "TRADE_CORRECTION",
               "TRADE_SLIPPAGE_PROTECTION", "CORPORATE_ACTION", "REBATE", "INACTIVITY_FEE", "NEGATIVE_BALANCE_PROTECTION"}
@@ -317,12 +320,21 @@ def stop_risk_usd(units: float, lot: float, stop_pts: float, spread_pts: float, 
     return units * lot * (stop_pts + spread_pts + slip) * (1 + float(cfg.get("fx_fee_pct", 0.0)) / 100)
 
 
-def stress_loss_usd(units: float, lot: float, price: float, spread_pts: float, cfg: dict) -> float:
-    """Bitcoin's worst case without a stop-loss: the loss if it repeated its worst day (btc_stress_drop_pct), plus the
-    spread and one night's fee, plus the conversion fee."""
+def stress_loss_usd(units: float, lot: float, price: float, spread_pts: float, cfg: dict,
+                    drop_pct: float | None = None) -> float:
+    """A coin's worst case without a stop-loss: the loss if it repeated its worst day (btc_stress_drop_pct for
+    bitcoin, drop_pct for the others), plus the spread and one night's fee, plus the conversion fee."""
     notional = units * lot * price
-    worst = notional * float(cfg.get("btc_stress_drop_pct", 39.0)) / 100
+    worst = notional * float(cfg.get("btc_stress_drop_pct", 39.0) if drop_pct is None else drop_pct) / 100
     return (worst + units * lot * spread_pts + notional * OVERNIGHT_RATE / 360) * (1 + float(cfg.get("fx_fee_pct", 0.0)) / 100)
+
+
+def no_stop_coin(cfg: dict, epic: str | None) -> tuple[str, float] | None:
+    """(name, worst-day drop in %) for the coins traded without a stop-loss, else None."""
+    keys = [k for k, e in (cfg.get("epics") or {}).items() if epic and e == epic]
+    if "bitcoin" in keys:
+        return "bitcoin", float(cfg.get("btc_stress_drop_pct", 39.0))
+    return next(((k.split("-")[0], COIN_WORST_DAY_PCT[k]) for k in keys if k in COIN_WORST_DAY_PCT), None)
 
 
 def execution_fields(side: str, quote: dict | None, level, size: float, lot: float, decision_mid: float | None,
@@ -522,23 +534,24 @@ class Executor:
             lim = f"your limit ${limit:,.2f}" if limit > 0 else "no limit set"
             return size, risk, (f"Worst case at the stop-loss: about ${risk:,.2f}, including the spread, a slippage "
                                 f"allowance and fees ({lim}).{cut}")
-        if epic and epic == (cfg.get("epics") or {}).get("bitcoin"):
+        coin = no_stop_coin(cfg, epic)
+        if coin:
             cap = float(cfg.get("max_btc_stress_loss_usd") or 0.0)
-            drop = float(cfg.get("btc_stress_drop_pct", 39.0))
-            per = stress_loss_usd(1.0, lot, price, spread_pts, cfg)
+            name, drop = coin
+            per = stress_loss_usd(1.0, lot, price, spread_pts, cfg, drop)
             total, cut = per * (held + size), ""
             if cap > 0 and total > cap + 1e-12:
                 room = cap / per - held
                 fit = round_size(room, rules) if room > 0 else 0.0
                 if fit <= 0:
-                    return 0.0, total, (f"bitcoin has no stop-loss in this strategy, and a repeat of its worst day "
+                    return 0.0, total, (f"{name} has no stop-loss in this strategy, and a repeat of its worst day "
                                         f"(-{drop:g}%) would cost your position about ${total:,.2f}, above your limit of "
                                         f"${cap:,.2f} (max_btc_stress_loss_usd in config/capital.json)")
                 cut = f" Size cut from {size:g} to {fit:g} to stay within it."
                 size, total = fit, per * (held + fit)
             lim = f"your limit ${cap:,.2f}" if cap > 0 else "no limit set"
-            return size, total, (f"Bitcoin has no stop-loss in this strategy: a repeat of its worst day (-{drop:g}%) would "
-                                 f"cost your bitcoin position about ${total:,.2f} ({lim}).{cut}")
+            return size, total, (f"{name[0].upper() + name[1:]} has no stop-loss in this strategy: a repeat of its worst "
+                                 f"day (-{drop:g}%) would cost your {name} position about ${total:,.2f} ({lim}).{cut}")
         return 0.0, math.inf, "it has no stop-loss, so its worst case can't be checked against your limit"
 
     # -- actions
@@ -803,12 +816,13 @@ def position_risk(pos: dict, market: dict, cfg: dict) -> tuple[float | None, str
         over = " ABOVE YOUR LIMIT" if limit > 0 and risk > limit + 1e-9 else ""
         return risk, (f"worst case at its stop-loss ({pos['stopLevel']}): about ${risk:,.2f} from the entry "
                       f"(limit ${limit:,.2f}){over}")
-    if market.get("epic") and market.get("epic") == (cfg.get("epics") or {}).get("bitcoin"):
+    coin = no_stop_coin(cfg, market.get("epic"))
+    if coin:
         cap = float(cfg.get("max_btc_stress_loss_usd") or 0.0)
-        risk = stress_loss_usd(size, lot, (bid + offer) / 2, max(offer - bid, 0.0), cfg)
+        risk = stress_loss_usd(size, lot, (bid + offer) / 2, max(offer - bid, 0.0), cfg, coin[1])
         over = " ABOVE YOUR LIMIT" if cap > 0 and risk > cap + 1e-9 else ""
-        return risk, (f"no stop-loss (the trend rule exits by itself): a repeat of bitcoin's worst day "
-                      f"(-{float(cfg.get('btc_stress_drop_pct', 39.0)):g}%) would cost about ${risk:,.2f} "
+        return risk, (f"no stop-loss (the trend rule exits by itself): a repeat of {coin[0]}'s worst day "
+                      f"(-{coin[1]:g}%) would cost about ${risk:,.2f} "
                       f"(limit ${cap:,.2f}){over}")
     if "stopLevel" not in pos:
         return None, "its stop-loss isn't reported by Capital.com: check it in the app"
