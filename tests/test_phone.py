@@ -245,3 +245,18 @@ def test_the_phone_shim_matches_the_real_switch():
     assert (shim.LIVE_ENV_VAR, shim.LIVE_ENV_VALUE) == (brokers.LIVE_ENV_VAR, brokers.LIVE_ENV_VALUE)
     with pytest.raises(CC.LiveNotAuthorized):                            # real money still needs the switches
         CC.environment({"mode": "live"}, False, {})
+
+
+def test_ether_and_xrp_orders_are_followed_like_bitcoin(tmp_path):
+    class Coins(Account):
+        def market(self, epic):
+            m = super().market(epic)
+            if epic == "ETHUSD":
+                m["snapshot"].update(bid=1499.0, offer=1501.0)
+                m["dealingRules"] = {"minDealSize": {"value": 0.001}, "minSizeIncrement": {"value": 0.001}}
+            return m
+
+    f, broker, _ = follower(tmp_path, [intent("ETH-USD", 1.0, minutes_ago=600)], broker=Coins())
+    f.step()
+    assert broker.opened[-1]["epic"] == "ETHUSD" and broker.opened[-1]["size"] == pytest.approx(0.006)
+    assert broker.opened[-1]["stop"] is None

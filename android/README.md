@@ -1,6 +1,6 @@
 # BestBot on your phone
 
-The app places BestBot's bitcoin and US Tech 100 trades on your Capital.com account by itself, and sends you a
+The app places BestBot's bitcoin, ether, XRP and US Tech 100 trades on your Capital.com account by itself, and sends you a
 notification after each one. It starts when the phone starts and keeps running (a small "BestBot is trading
 automatically" notification shows it is on).
 
@@ -15,9 +15,9 @@ automatically" notification shows it is on).
   order, about 6-8 minutes after the check.
 - **The order code** is the PC's own (`bot/capital_com.py`), with the same limits: $35 per order, $65 in total,
   a $5 daily loss stop, a $0.50 worst case per US Tech 100 trade, a $10 bitcoin worst-day cap, the spread limits and the
-  portfolio halt. Ether, XRP and the event trades stay alerts only.
+  portfolio halt. Ether and XRP (since 1.4) have no stop-loss, like bitcoin, and get the same worst-day cap. The event trades stay alerts only.
 - **Too late to follow:** a US Tech 100 entry more than 20 minutes old is skipped. Exits are followed for 12 hours,
-  bitcoin orders for 20 hours.
+  bitcoin, ether and XRP orders for 20 hours.
 - **Skipped signals are told (1.4):** when the phone doesn't follow a signal, a "BestBot didn't trade" notification
   says why: too old (with the error that kept it from trading in time, if any), already traded since the signal, or
   refused by a limit. A bitcoin decision is told once, not each time the hosted bot publishes it again.

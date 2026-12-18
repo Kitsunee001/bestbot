@@ -6,7 +6,7 @@ YES and three separate switches. This is research, not investment advice.*
 
 ## What it trades
 - **Bitcoin long-only trend:** after each daily close, it holds the share of 9 trend rules that point up.
-- **US Tech 100 intraday momentum:** it enters long or short at 30-minute checks during US hours. It closes everything before 16:00 New York, so there's no overnight fee.
+- **US Tech 100 intraday momentum:** it enters long or short at 30-minute checks during US hours. It closes everything at 15:30 New York since 2026-12-18 (`"us100_exit_time": "15:30"`; it was 16:00), so there's no overnight fee.
   - With `"us100_exits": "bracket"` (the current setting), each trade carries a stop-loss 1 sigma from the entry and a take-profit at 3 times that distance, and exits only at one of them or at the close.
   - **1:3 means risking 1 to aim for 3. It is not a 3x return.** In the backtest, most trades ended at the stop-loss or at the 16:00 close; see menu 10 for the exact shares and the average result per trade.
 
@@ -39,7 +39,7 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | Choice | What it does |
 |---|---|
 | 1 | Live trade signals sized by your profile. Keep the window open. |
-| 2 | The same, plus orders on Capital.com that you confirm one by one. With `"auto_trade": true` in `config/capital.json`, orders go out without asking, within your limits, and each one is sent to your phone (bitcoin and US Tech 100 only; Ether, XRP and the event trades stay alerts) |
+| 2 | The same, plus orders on Capital.com that you confirm one by one. With `"auto_trade": true` in `config/capital.json`, orders go out without asking, within your limits, and each one is sent to your phone (bitcoin and US Tech 100 only; the phone app also trades Ether and XRP since 2026-12-18; the event trades stay alerts) |
 | 3 | Paper results of every profile since 2026-12-07 |
 | 4 | The backtest report |
 | 5 | Your settings and position sizes |
@@ -57,7 +57,7 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 ## BESTBOT+ (live since 2026-12-07, your decision)
 After the review of every strategy that worked (`ALL_STRATEGIES.md`, menu 13), BestBot runs BESTBOT+:
 - **Bitcoin trend:** 45% of the account at 1:1.
-- **Ether and XRP:** 7.5% each, on the same trend rule at 1:1. These are alerts only: you place those trades yourself. BestBot's order safeguards allow only bitcoin without a stop-loss, so no orders are offered for them. Each alert gives the size in Capital.com's minimum steps (0.001 ETH, 1 XRP) and what a repeat of the coin's worst day would cost.
+- **Ether and XRP:** 7.5% each, on the same trend rule at 1:1. Since 2026-12-18 the phone app places these orders (the PC still only alerts), without a stop-loss and under the same worst-day cap as bitcoin. Each alert gives the size in Capital.com's minimum steps (0.001 ETH, 1 XRP) and what a repeat of the coin's worst day would cost.
 - **US Tech 100 brackets:** 40% at 5:1, with the **opening-gap filter**. A trade is alerted only when the day's opening gap points its way by more than 0.12%, which keeps about 60% of trades.
 
 **Backtest, 2010–26** (in-sample, so paper is the real test):
