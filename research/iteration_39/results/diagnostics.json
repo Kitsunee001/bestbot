@@ -1,0 +1,60 @@
+{
+ "10pct_buy_and_hold_QQQ": {
+  "start": "2023-01-01",
+  "end": "2026-11-30",
+  "days": 1430,
+  "sharpe": 1.060126963772345,
+  "sortino": 1.7426235894264728,
+  "cagr": 0.20088495596777656,
+  "ann_vol": 0.1894999369445795,
+  "max_drawdown": -0.19070026860500577,
+  "worst_day": -0.059303886154773694,
+  "exposure": 0.9237762237762238
+ },
+ "10pct_buy_and_hold_SPY": {
+  "start": "2023-01-01",
+  "end": "2026-11-30",
+  "days": 1430,
+  "sharpe": 1.0318705458900193,
+  "sortino": 1.6994288309976515,
+  "cagr": 0.19300745933494734,
+  "ann_vol": 0.18804108528866273,
+  "max_drawdown": -0.19005958626689567,
+  "worst_day": -0.05853525158367459,
+  "exposure": 0.9237762237762238
+ },
+ "benchmark": {
+  "start": "2023-01-01",
+  "end": "2026-11-30",
+  "days": 1430,
+  "sharpe": 0.9837820956946373,
+  "sortino": 1.6310513372075441,
+  "cagr": 0.19886453468361442,
+  "ann_vol": 0.20568095191353541,
+  "max_drawdown": -0.21376896192958583,
+  "worst_day": -0.062016463269615504,
+  "exposure": 0.7636363636363637
+ },
+ "v6_single_feature_mse_ratio": {
+  "only_funding": {
+   "validation": 0.9736,
+   "out_of_sample": 0.9814
+  },
+  "only_abs_funding": {
+   "validation": 0.9616,
+   "out_of_sample": 0.9759
+  },
+  "only_doi7": {
+   "validation": 1.0017,
+   "out_of_sample": 1.0007
+  },
+  "only_basis": {
+   "validation": 0.9944,
+   "out_of_sample": 0.959
+  },
+  "only_ls_ratio": {
+   "validation": 0.9827,
+   "out_of_sample": 0.9101
+  }
+ }
+}

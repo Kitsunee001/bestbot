@@ -151,8 +151,15 @@ def verdict(res: dict, holm_p: float | None) -> str:
 
 def save(name: str, obj: dict) -> Path:
     RESULTS.mkdir(parents=True, exist_ok=True)
+    ser = RESULTS.parent / "data" / "series"
+    ser.mkdir(parents=True, exist_ok=True)
+    for f in obj.get("families", []):
+        for k, v in f.get("_series", {}).items():          # each pick's daily net returns, for the portfolio check
+            v.rename("r").to_csv(ser / f"{f['family']}.csv")
     p = RESULTS / f"{name}.json"
-    clean = json.loads(json.dumps({k: v for k, v in obj.items() if not k.startswith("_")}, default=_js))
+    strip = lambda o: ({k: strip(v) for k, v in o.items() if not str(k).startswith("_")} if isinstance(o, dict)
+                       else [strip(v) for v in o] if isinstance(o, list) else o)
+    clean = json.loads(json.dumps(strip(obj), default=_js))
     p.write_text(json.dumps(clean, indent=1))
     return p
 

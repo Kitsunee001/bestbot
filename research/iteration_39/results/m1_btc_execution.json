@@ -1,0 +1,377 @@
+{
+ "n_rebalances": 564,
+ "units_traded_per_year": 9.379366975216481,
+ "periods": {
+  "2017-09..2020": {
+   "delays": {
+    "delay_0m": {
+     "bp_of_sleeve_a_year": 0.0,
+     "mean_bp_per_unit_traded": 0.0,
+     "missing": 3
+    },
+    "delay_1m": {
+     "bp_of_sleeve_a_year": -16.2,
+     "mean_bp_per_unit_traded": -1.83,
+     "missing": 3
+    },
+    "delay_5m": {
+     "bp_of_sleeve_a_year": -2.5,
+     "mean_bp_per_unit_traded": -0.28,
+     "missing": 3
+    },
+    "delay_15m": {
+     "bp_of_sleeve_a_year": 2.3,
+     "mean_bp_per_unit_traded": 0.26,
+     "missing": 3
+    },
+    "delay_30m": {
+     "bp_of_sleeve_a_year": 131.8,
+     "mean_bp_per_unit_traded": 14.93,
+     "missing": 3
+    },
+    "delay_60m": {
+     "bp_of_sleeve_a_year": 211.1,
+     "mean_bp_per_unit_traded": 23.92,
+     "missing": 3
+    },
+    "delay_240m": {
+     "bp_of_sleeve_a_year": 309.3,
+     "mean_bp_per_unit_traded": 35.04,
+     "missing": 6
+    }
+   },
+   "limits": {
+    "market_at_00:00": {
+     "bp_of_sleeve_a_year": 63.6
+    },
+    "limit_2bp_W=15m": {
+     "bp_of_sleeve_a_year": 125.4,
+     "fill_rate": 0.675
+    },
+    "limit_5bp_W=15m": {
+     "bp_of_sleeve_a_year": 112.1,
+     "fill_rate": 0.635
+    },
+    "limit_10bp_W=15m": {
+     "bp_of_sleeve_a_year": 117.2,
+     "fill_rate": 0.515
+    },
+    "limit_2bp_W=60m": {
+     "bp_of_sleeve_a_year": 160.8,
+     "fill_rate": 0.81
+    },
+    "limit_5bp_W=60m": {
+     "bp_of_sleeve_a_year": 144.6,
+     "fill_rate": 0.79
+    },
+    "limit_10bp_W=60m": {
+     "bp_of_sleeve_a_year": 157.0,
+     "fill_rate": 0.72
+    }
+   }
+  },
+  "2021-22": {
+   "delays": {
+    "delay_0m": {
+     "bp_of_sleeve_a_year": 0.0,
+     "mean_bp_per_unit_traded": 0.0,
+     "missing": 0
+    },
+    "delay_1m": {
+     "bp_of_sleeve_a_year": -5.7,
+     "mean_bp_per_unit_traded": -0.63,
+     "missing": 0
+    },
+    "delay_5m": {
+     "bp_of_sleeve_a_year": 59.8,
+     "mean_bp_per_unit_traded": 6.61,
+     "missing": 0
+    },
+    "delay_15m": {
+     "bp_of_sleeve_a_year": 7.9,
+     "mean_bp_per_unit_traded": 0.87,
+     "missing": 0
+    },
+    "delay_30m": {
+     "bp_of_sleeve_a_year": 4.1,
+     "mean_bp_per_unit_traded": 0.46,
+     "missing": 0
+    },
+    "delay_60m": {
+     "bp_of_sleeve_a_year": -22.9,
+     "mean_bp_per_unit_traded": -2.53,
+     "missing": 0
+    },
+    "delay_240m": {
+     "bp_of_sleeve_a_year": 0.1,
+     "mean_bp_per_unit_traded": 0.01,
+     "missing": 0
+    }
+   },
+   "limits": {
+    "market_at_00:00": {
+     "bp_of_sleeve_a_year": 65.1
+    },
+    "limit_2bp_W=15m": {
+     "bp_of_sleeve_a_year": 46.0,
+     "fill_rate": 0.862
+    },
+    "limit_5bp_W=15m": {
+     "bp_of_sleeve_a_year": 50.6,
+     "fill_rate": 0.826
+    },
+    "limit_10bp_W=15m": {
+     "bp_of_sleeve_a_year": 32.5,
+     "fill_rate": 0.771
+    },
+    "limit_2bp_W=60m": {
+     "bp_of_sleeve_a_year": 67.6,
+     "fill_rate": 0.908
+    },
+    "limit_5bp_W=60m": {
+     "bp_of_sleeve_a_year": 49.2,
+     "fill_rate": 0.899
+    },
+    "limit_10bp_W=60m": {
+     "bp_of_sleeve_a_year": 50.1,
+     "fill_rate": 0.872
+    }
+   }
+  },
+  "2023-26": {
+   "delays": {
+    "delay_0m": {
+     "bp_of_sleeve_a_year": 0.0,
+     "mean_bp_per_unit_traded": 0.0,
+     "missing": 0
+    },
+    "delay_1m": {
+     "bp_of_sleeve_a_year": 7.7,
+     "mean_bp_per_unit_traded": 0.75,
+     "missing": 0
+    },
+    "delay_5m": {
+     "bp_of_sleeve_a_year": 4.3,
+     "mean_bp_per_unit_traded": 0.41,
+     "missing": 0
+    },
+    "delay_15m": {
+     "bp_of_sleeve_a_year": 31.9,
+     "mean_bp_per_unit_traded": 3.11,
+     "missing": 0
+    },
+    "delay_30m": {
+     "bp_of_sleeve_a_year": 40.0,
+     "mean_bp_per_unit_traded": 3.9,
+     "missing": 0
+    },
+    "delay_60m": {
+     "bp_of_sleeve_a_year": 7.4,
+     "mean_bp_per_unit_traded": 0.72,
+     "missing": 0
+    },
+    "delay_240m": {
+     "bp_of_sleeve_a_year": 33.0,
+     "mean_bp_per_unit_traded": 3.22,
+     "missing": 0
+    }
+   },
+   "limits": {
+    "market_at_00:00": {
+     "bp_of_sleeve_a_year": 73.9
+    },
+    "limit_2bp_W=15m": {
+     "bp_of_sleeve_a_year": 93.6,
+     "fill_rate": 0.553
+    },
+    "limit_5bp_W=15m": {
+     "bp_of_sleeve_a_year": 85.7,
+     "fill_rate": 0.475
+    },
+    "limit_10bp_W=15m": {
+     "bp_of_sleeve_a_year": 77.1,
+     "fill_rate": 0.38
+    },
+    "limit_2bp_W=60m": {
+     "bp_of_sleeve_a_year": 77.5,
+     "fill_rate": 0.769
+    },
+    "limit_5bp_W=60m": {
+     "bp_of_sleeve_a_year": 72.1,
+     "fill_rate": 0.718
+    },
+    "limit_10bp_W=60m": {
+     "bp_of_sleeve_a_year": 53.7,
+     "fill_rate": 0.659
+    }
+   }
+  },
+  "all": {
+   "delays": {
+    "delay_0m": {
+     "bp_of_sleeve_a_year": 0.0,
+     "mean_bp_per_unit_traded": 0.0,
+     "missing": 3
+    },
+    "delay_1m": {
+     "bp_of_sleeve_a_year": -3.8,
+     "mean_bp_per_unit_traded": -0.41,
+     "missing": 3
+    },
+    "delay_5m": {
+     "bp_of_sleeve_a_year": 13.5,
+     "mean_bp_per_unit_traded": 1.44,
+     "missing": 3
+    },
+    "delay_15m": {
+     "bp_of_sleeve_a_year": 15.8,
+     "mean_bp_per_unit_traded": 1.68,
+     "missing": 3
+    },
+    "delay_30m": {
+     "bp_of_sleeve_a_year": 65.1,
+     "mean_bp_per_unit_traded": 6.95,
+     "missing": 3
+    },
+    "delay_60m": {
+     "bp_of_sleeve_a_year": 74.5,
+     "mean_bp_per_unit_traded": 7.94,
+     "missing": 3
+    },
+    "delay_240m": {
+     "bp_of_sleeve_a_year": 125.5,
+     "mean_bp_per_unit_traded": 13.38,
+     "missing": 6
+    }
+   },
+   "limits": {
+    "market_at_00:00": {
+     "bp_of_sleeve_a_year": 67.5
+    },
+    "limit_2bp_W=15m": {
+     "bp_of_sleeve_a_year": 94.0,
+     "fill_rate": 0.656
+    },
+    "limit_5bp_W=15m": {
+     "bp_of_sleeve_a_year": 86.9,
+     "fill_rate": 0.599
+    },
+    "limit_10bp_W=15m": {
+     "bp_of_sleeve_a_year": 81.4,
+     "fill_rate": 0.504
+    },
+    "limit_2bp_W=60m": {
+     "bp_of_sleeve_a_year": 104.7,
+     "fill_rate": 0.81
+    },
+    "limit_5bp_W=60m": {
+     "bp_of_sleeve_a_year": 92.7,
+     "fill_rate": 0.778
+    },
+    "limit_10bp_W=60m": {
+     "bp_of_sleeve_a_year": 89.7,
+     "fill_rate": 0.722
+    }
+   }
+  }
+ },
+ "minute_volatility_and_volume_by_utc_hour": {
+  "0": {
+   "minute_sd_bp": 6.54,
+   "avg_usd_volume_per_min_m": 1.35
+  },
+  "1": {
+   "minute_sd_bp": 6.83,
+   "avg_usd_volume_per_min_m": 1.34
+  },
+  "2": {
+   "minute_sd_bp": 5.98,
+   "avg_usd_volume_per_min_m": 1.25
+  },
+  "3": {
+   "minute_sd_bp": 5.11,
+   "avg_usd_volume_per_min_m": 1.11
+  },
+  "4": {
+   "minute_sd_bp": 4.75,
+   "avg_usd_volume_per_min_m": 1.02
+  },
+  "5": {
+   "minute_sd_bp": 4.77,
+   "avg_usd_volume_per_min_m": 1.03
+  },
+  "6": {
+   "minute_sd_bp": 4.87,
+   "avg_usd_volume_per_min_m": 1.1
+  },
+  "7": {
+   "minute_sd_bp": 4.98,
+   "avg_usd_volume_per_min_m": 1.32
+  },
+  "8": {
+   "minute_sd_bp": 5.23,
+   "avg_usd_volume_per_min_m": 1.31
+  },
+  "9": {
+   "minute_sd_bp": 5.11,
+   "avg_usd_volume_per_min_m": 1.25
+  },
+  "10": {
+   "minute_sd_bp": 4.82,
+   "avg_usd_volume_per_min_m": 1.17
+  },
+  "11": {
+   "minute_sd_bp": 4.99,
+   "avg_usd_volume_per_min_m": 1.19
+  },
+  "12": {
+   "minute_sd_bp": 6.6,
+   "avg_usd_volume_per_min_m": 1.51
+  },
+  "13": {
+   "minute_sd_bp": 7.88,
+   "avg_usd_volume_per_min_m": 1.95
+  },
+  "14": {
+   "minute_sd_bp": 9.27,
+   "avg_usd_volume_per_min_m": 2.5
+  },
+  "15": {
+   "minute_sd_bp": 8.71,
+   "avg_usd_volume_per_min_m": 2.44
+  },
+  "16": {
+   "minute_sd_bp": 7.71,
+   "avg_usd_volume_per_min_m": 2.03
+  },
+  "17": {
+   "minute_sd_bp": 7.58,
+   "avg_usd_volume_per_min_m": 1.76
+  },
+  "18": {
+   "minute_sd_bp": 7.17,
+   "avg_usd_volume_per_min_m": 1.58
+  },
+  "19": {
+   "minute_sd_bp": 6.97,
+   "avg_usd_volume_per_min_m": 1.56
+  },
+  "20": {
+   "minute_sd_bp": 7.03,
+   "avg_usd_volume_per_min_m": 1.47
+  },
+  "21": {
+   "minute_sd_bp": 7.38,
+   "avg_usd_volume_per_min_m": 1.2
+  },
+  "22": {
+   "minute_sd_bp": 6.93,
+   "avg_usd_volume_per_min_m": 1.14
+  },
+  "23": {
+   "minute_sd_bp": 5.63,
+   "avg_usd_volume_per_min_m": 1.12
+  }
+ },
+ "version_B_net_return_a_year_2023_26": 0.19886453468361442
+}
