@@ -119,6 +119,11 @@ def install(A, s: dict, now=lambda: pd.Timestamp.now(tz="UTC"), out=None, checke
                 extra.append(flat1530_paper.summary_line())
             except Exception as e:
                 extra.append(f"Paper test 15:30: not computed ({type(e).__name__}).")
+            try:                                    # gold and silver trend paper test (2026-12-18)
+                from bestbot_core import metals_paper
+                extra.append(metals_paper.summary_line())
+            except Exception as e:
+                extra.append(f"Paper test gold/silver: not computed ({type(e).__name__}).")
             title, body = compose(st, records_of(A.LOG, day), t, coins, A.P.YahooMinuteFeed.trading_day(ny_day),
                                   len(A.P.CHECKS), extra)
             sender = out or A.Alerts()
