@@ -1,18 +1,6 @@
 {
- "updated": "2026-12-18T15:36:36+00:00",
+ "updated": "2026-12-18T16:06:44+00:00",
  "intents": [
-  {
-   "id": "bitcoin 2026-12-16T08:59:53+00:00 +0.000000",
-   "market": "bitcoin",
-   "target": 0.0,
-   "usd": 9.0,
-   "due": "2026-12-16T08:59:53+00:00",
-   "utc": "2026-12-16T08:59:53+00:00",
-   "reason": "target 0% after the 2026-12-15 close",
-   "stop_frac": null,
-   "profit_frac": null,
-   "max_spread_bp": 50
-  },
   {
    "id": "bitcoin 2026-12-16T09:33:59+00:00 +0.000000",
    "market": "bitcoin",
@@ -716,6 +704,18 @@
    "usd": 9.0,
    "due": "2026-12-18T15:36:36+00:00",
    "utc": "2026-12-18T15:36:36+00:00",
+   "reason": "target 0% after the 2026-12-17 close",
+   "stop_frac": null,
+   "profit_frac": null,
+   "max_spread_bp": 50
+  },
+  {
+   "id": "bitcoin 2026-12-18T16:06:44+00:00 +0.000000",
+   "market": "bitcoin",
+   "target": 0.0,
+   "usd": 9.0,
+   "due": "2026-12-18T16:06:44+00:00",
+   "utc": "2026-12-18T16:06:44+00:00",
    "reason": "target 0% after the 2026-12-17 close",
    "stop_frac": null,
    "profit_frac": null,
