@@ -9,7 +9,7 @@
  "us_entry_bar": null,
  "us_entry_sigma": null,
  "us_last_bar": null,
- "archive_day": "2026-12-19",
+ "archive_day": "2026-12-20",
  "us_model_pnl": 0.0,
  "us_halted": false,
  "alt_ETH-USD_share": 0.0,
@@ -17,7 +17,7 @@
  "alt_XRP-USD_share": 0.0,
  "alt_XRP-USD_checked": "2026-12-20",
  "health_warned": [],
- "summary_day": "2026-12-19",
+ "summary_day": "2026-12-20",
  "events_sent": {},
  "dq_warned": {
   "Bitcoin": "2026-12-14",
