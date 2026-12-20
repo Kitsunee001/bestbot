@@ -48,6 +48,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from bestbot_core import decisions as D
 from bot import crypto_trend_paper as CT
 from bot import p0 as P
 from bot.notifier import Notifier
@@ -130,6 +131,12 @@ class US100:
         if hist is None:
             return None
         O, H, L, C = self.feed.today(self.s, date)
+        pc0 = self.feed.prev_close(self.s, date)            # the exact inputs, for the decision audit log
+        self.last_inputs = {"bars": k + 1, **{n: D.pack(a[:k + 1]) for n, a in (("O", O), ("H", H), ("L", L), ("C", C))},
+                            "hist_closes": D.pack(hist[0]), "hist_opens": D.pack(hist[1]), "hist_shape": list(hist[0].shape),
+                            "prev_close": float(pc0) if np.isfinite(pc0) else None,
+                            "state_before": {"pos": self.pos, "entry_bar": self.entry_bar,
+                                             "entry_sigma": self.entry_sigma, "last_bar": self.last_bar}}
         sigma = P.noise_sigma(hist[0][:, P.CHECKS.index(k)], hist[1])
         if not np.isfinite(sigma):
             return None
@@ -260,6 +267,9 @@ def btc_pass(st: dict, out: Alerts, usd: float, now_utc: pd.Timestamp, force: bo
     if b["date"] < want_day and not force:
         return                                              # the source has not published yesterday's bar yet
     prev = st.get("btc_share")
+    if (st.get("btc_logged") or [None])[0] != b["date"] or st["btc_logged"][1] != b["share"]:   # once per bar and target
+        D.safely(lambda: D.append(D.bitcoin(b, prev, CT.FORWARD_DATA / "yahoo_BTC-USD.csv")))
+        st["btc_logged"] = [b["date"], b["share"]]
     title, body = btc_message(prev, b, usd)
     changed = prev is not None and abs(prev - b["share"]) > 1e-9
     out.send(title, body, "btc", {"share": b["share"], "prev": prev, "bar": b["date"]}, push=changed or prev is None)
@@ -290,7 +300,9 @@ def us100_pass(st: dict, out: Alerts, usd: float, feed, now_ny: pd.Timestamp, ex
         now = now_ny.tz_localize(None)
         if now < due or not feed.ready(SYMBOL, day, k):
             break
+        eng.last_inputs = None
         res = eng.check(day, k)
+        D.safely(lambda: D.append(D.us100(day, k, eng, res, now_ny, due)))
         st["us_done"].append(t)
         st.update({"us_pos": eng.pos, "us_entry_bar": eng.entry_bar, "us_entry_sigma": eng.entry_sigma,
                    "us_last_bar": eng.last_bar})
