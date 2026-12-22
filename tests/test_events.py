@@ -45,7 +45,7 @@ def test_schedule_dec_2026_to_jan_2027():
     assert (end["entry"], end["exit"], end["sell_by"]) == (pd.Timestamp("2026-12-28"), pd.Timestamp("2026-12-31"),
                                                            15 * 60 + 59)
     assert got["monthend 2027-01-29"]["entry"] == pd.Timestamp("2027-01-26")
-    assert len(got) == 6
+    assert len(got) == 7                                # + turn of the month 2026-12-31 (iteration 38)
 
 
 def test_fed_day_entry_then_exit_once_each():
@@ -140,3 +140,14 @@ def test_month_end_no_lag_no_alert_and_stale_data_retries():
     nan_ief = lambda: {**closes(us500=-0.05)(), "IEF": pd.Series([100.0, float("nan")], pd.DatetimeIndex(["2026-11-30", "2026-12-24"]))}
     st, out = run(["2026-12-28 15:35"], month=nan_ief)              # Yahoo's empty row: retry, never "no trade"
     assert out.sent == [] and "monthend 2026-12-31" not in st["events_sent"]
+
+
+def test_turn_of_the_month_buys_the_last_session_and_sells_the_third():
+    """Iteration 38 (2026-12-18): US 500 from the month's last close to the 3rd session's close, holidays skipped."""
+    tom = [t for t in E.trades(pd.Timestamp("2026-12-01"), pd.Timestamp("2027-02-10")) if t["rule"] == "tom"]
+    assert [(t["entry"].date().isoformat(), t["exit"].date().isoformat()) for t in tom] == [
+        ("2026-11-30", "2026-12-03"), ("2026-12-31", "2027-01-06"), ("2027-01-29", "2027-02-03")]
+    title, body, ok = E.entry_message(tom[1], 40.0, {"US500": 7300.0})
+    assert not ok and title == "Turn of the month: no trade at your size"          # $40 < one 0.01 step ($73)
+    title, body, ok = E.entry_message(tom[1], 200.0, {"US500": 7300.0})
+    assert ok and "US 500 0.02" in body and "NOT PROVEN" in body and "6.4%" in body
