@@ -260,3 +260,27 @@ def test_ether_and_xrp_orders_are_followed_like_bitcoin(tmp_path):
     f.step()
     assert broker.opened[-1]["epic"] == "ETHUSD" and broker.opened[-1]["size"] == pytest.approx(0.006)
     assert broker.opened[-1]["stop"] is None
+
+
+def test_bitcoin_published_once_a_day_is_followed_once(tmp_path):
+    """bestbot_core/intents.py publishes bitcoin once per UTC day and target (due = 00:00 UTC). The phone follows it
+    once, never twice however often it looks, follows a later new target once, and an intent more than 20 hours past
+    00:00 is too old (the trade-off: a phone offline all day waits for the next day's decision)."""
+    day = NOW.replace(hour=0, minute=0)
+
+    def btc(target, due, published_min=25):
+        return {**intent("bitcoin", target), "id": f"bitcoin {due.isoformat()} {target:+.6f}", "due": due.isoformat(),
+                "utc": (due + timedelta(minutes=published_min)).isoformat()}
+    f, broker, _ = follower(tmp_path, [btc(5 / 9, day)])
+    for _ in range(5):
+        f.etag = None                                                    # as if GitHub sent the file again each look
+        f.step()
+    assert len(broker.opened) == 1 and broker.opened[0]["epic"] == "BTCUSD"
+    f.http.intents, f.etag = [btc(5 / 9, day), btc(0.0, day, 600)], None    # a new target the same day
+    f.step()
+    f.etag = None
+    f.step()
+    assert f.done.count(f.http.intents[1]["id"]) == 1 and len(broker.opened) == 1    # handled once, no new opening
+    old, broker2, sent2 = follower(tmp_path / "late", [btc(5 / 9, day - timedelta(days=1))])   # 39.6 hours old
+    old.step()
+    assert broker2.opened == [] and "too old" in sent2[-1][1]

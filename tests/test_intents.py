@@ -57,3 +57,20 @@ def test_a_connected_copy_records_nothing(tmp_path, monkeypatch):
     A.trade(object(), "bitcoin", "Bitcoin trend", 1.0, 9.0, "x")                # a real executor: no record
     brackets.bracket_order(object(), {}, 1, 40.0, {"time": "10:30", "sigma": 0.004}, 1.0, 3.0)
     assert len(sent) == 2 and not (tmp_path / "trades.json").exists()
+
+
+def test_bitcoin_is_published_once_per_day_and_target(tmp_path, monkeypatch):
+    """Hosted runs repeat bitcoin's decision every 30 minutes: only the first of each UTC day and target is new."""
+    A, sent = hosted(monkeypatch, tmp_path)
+    clock = {"t": pd.Timestamp("2026-12-20 00:05", tz="UTC")}
+    monkeypatch.setattr(intents.pd.Timestamp, "now", staticmethod(lambda tz=None: clock["t"]))
+    targets = [0.0] * 48 + [0.0] * 2 + [5 / 9] * 46                         # day 1: 0%; day 2: 0% then 56%
+    for i, target in enumerate(targets):
+        clock["t"] = pd.Timestamp("2026-12-20 00:05", tz="UTC") + pd.Timedelta(minutes=30 * i)
+        A.trade(None, "bitcoin", "Bitcoin trend", target, 9.0, f"target {target:.0%}")
+    rows = json.loads((tmp_path / "trades.json").read_text())["intents"]
+    assert len(sent) == len(targets)                                            # every call still runs
+    assert [(r["due"][:10], r["target"]) for r in rows] == [("2026-12-20", 0.0), ("2026-12-21", 0.0),
+                                                            ("2026-12-21", 5 / 9)]
+    assert all(r["due"].endswith("T00:00:00+00:00") for r in rows)
+    assert len({r["id"] for r in rows}) == 3
