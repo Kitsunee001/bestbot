@@ -126,6 +126,11 @@ def make_pass(s: dict, target_fn=coin_target, A=None):
             if t["date"] < want_day and not force:
                 continue                                    # the source hasn't published yesterday's bar yet
             prev = st.get(f"{key}_share")
+            if (st.get(f"{key}_logged") or [None])[0] != t["date"] or st[f"{key}_logged"][1] != t["share"]:
+                from bestbot_core import decisions as D                     # once per bar and target (audit log)
+                D.safely(lambda: D.append(D.bitcoin(t, prev, FORWARD / f"yahoo_{coin}.csv",
+                                                    market=coin)))
+                st[f"{key}_logged"] = [t["date"], t["share"]]
             title, body = coin_message(coin, prev, t, usd)
             changed = prev is not None and abs(prev - t["share"]) > 1e-9
             out.send(title, body, "alt", {"coin": coin, "share": t["share"], "prev": prev, "bar": t["date"]},

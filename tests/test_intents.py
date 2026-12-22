@@ -74,3 +74,15 @@ def test_bitcoin_is_published_once_per_day_and_target(tmp_path, monkeypatch):
                                                             ("2026-12-21", 5 / 9)]
     assert all(r["due"].endswith("T00:00:00+00:00") for r in rows)
     assert len({r["id"] for r in rows}) == 3
+
+
+def test_ether_and_xrp_are_published_once_per_day_too(tmp_path, monkeypatch):
+    A, sent = hosted(monkeypatch, tmp_path)
+    for i in range(48):                                                         # one day of hosted runs
+        now = pd.Timestamp("2026-12-20 00:05", tz="UTC") + pd.Timedelta(minutes=30 * i)
+        monkeypatch.setattr(intents.pd.Timestamp, "now", staticmethod(lambda tz=None, t=now: t))
+        for coin, share in (("ETH-USD", 1.0), ("XRP-USD", 0.0 if i < 30 else 0.5)):
+            A.trade(None, coin, f"{coin} trend", share, 1.5, f"target {share:.0%}")
+    rows = json.loads((tmp_path / "trades.json").read_text())["intents"]
+    assert [(r["market"], r["target"]) for r in rows] == [("ETH-USD", 1.0), ("XRP-USD", 0.0), ("XRP-USD", 0.5)]
+    assert len(sent) == 96 and all(r["due"] == "2026-12-20T00:00:00+00:00" for r in rows)

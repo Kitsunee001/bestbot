@@ -73,3 +73,23 @@ def test_a_failing_log_never_stops_trading(monkeypatch, capsys):
     monkeypatch.setattr(D, "append", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
     D.safely(lambda: D.append({}))
     assert "decision log not written (OSError" in capsys.readouterr().out
+
+
+def test_ether_and_xrp_logged_once_per_bar_and_target():
+    from bestbot_core import altcoins as AC
+    day = {"d": "2026-12-19"}
+    target = lambda coin: {"date": day["d"], "share": 1.0 if coin == "ETH-USD" else 0.0, "close": 3000.0,
+                           "long": [], "short": [], "data": "cached"}
+
+    class Out:
+        def send(self, *a, **k):
+            pass
+    alt = AC.make_pass({"alt_usd": {"ETH-USD": 1.5, "XRP-USD": 1.5}}, target_fn=target)
+    st = {}
+    for t, d in (("2026-12-20 00:30", "2026-12-19"), ("2026-12-20 01:00", "2026-12-19"), ("2026-12-21 00:30", "2026-12-20")):
+        day["d"] = d
+        alt(st, Out(), pd.Timestamp(t, tz="UTC"), force=True)
+    rows = [json.loads(x) for f in sorted(D.DIR.glob("*.jsonl")) for x in f.read_text().splitlines()]
+    assert [r["id"] for r in rows] == ["ETH-USD 2026-12-19", "XRP-USD 2026-12-19", "ETH-USD 2026-12-20",
+                                       "XRP-USD 2026-12-20"]
+    assert rows[0]["inputs"]["price_file"].endswith("yahoo_ETH-USD.csv")

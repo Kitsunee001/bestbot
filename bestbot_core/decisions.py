@@ -102,14 +102,14 @@ def us100(day, k: int, eng, res, now_ny, due, source: str = "Yahoo QQQ 1m/5m/1d 
     return row
 
 
-def bitcoin(b: dict, prev, price_file: Path | None = None) -> dict:
-    """The daily bitcoin decision (bot/alerts.py btc_target) and the price file it was computed from."""
+def bitcoin(b: dict, prev, price_file: Path | None = None, market: str = "bitcoin") -> dict:
+    """A daily coin decision (bot/alerts.py btc_target, bestbot_core/altcoins.py coin_target) and its price file."""
     sha = hashlib.sha256(price_file.read_bytes()).hexdigest() if price_file and price_file.exists() else None
-    return {"id": f"bitcoin {b['date']}", "market": "bitcoin", "bar": b["date"], "previous": prev,
+    return {"id": f"{market} {b['date']}", "market": market, "bar": b["date"], "previous": prev,
             "intended": b["share"], "signal": f"{len(b['long'])} of 9 trend rules long",
             "status": "changed" if prev is None or abs(prev - b["share"]) > 1e-9 else "unchanged",
             "values": {"close": b["close"], "long": b["long"], "short": b["short"]},
-            "source": f"Yahoo BTC-USD daily ({b.get('data')})",
+            "source": f"Yahoo {'BTC-USD' if market == 'bitcoin' else market} daily ({b.get('data')})",
             "inputs": {"price_file": str(price_file.relative_to(ROOT)) if price_file else None, "price_file_sha256": sha}}
 
 

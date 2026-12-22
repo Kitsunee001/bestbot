@@ -64,10 +64,10 @@ def install(A, s: dict) -> None:
     def recorded_trade(ex, key, name, target, usd, reason, stop_frac=None):
         if ex is None:
             now = pd.Timestamp.now(tz="UTC")
-            # Bitcoin decides once a day, but every hosted run repeats it (2026-12-19: 20-26 identical intents a day,
-            # each one a login and three reads on the phone). Its due time is the UTC day, so a repeat has the same id
-            # and isn't published again; a new target, or the next day, still is.
-            due = now.floor("D") if key == "bitcoin" else now
+            # Bitcoin, ether and XRP decide once a day, but every hosted run repeats them (2026-12-19: 20-26 identical
+            # intents a day each, every one a login and three reads on the phone). Their due time is the UTC day, so a
+            # repeat has the same id and isn't published again; a new target, or the next day, still is.
+            due = now.floor("D") if key != "us100" else now
             safely(lambda: record(key, target, usd, reason, due, stop_frac, None, spread.get(key)))
         return trade(ex, key, name, target, usd, reason, stop_frac)
 
