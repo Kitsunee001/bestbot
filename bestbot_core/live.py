@@ -43,7 +43,7 @@ RUNS = ROOT / "logs" / "runs.jsonl"                # one record per hosted run (
 BACKGROUND_LOG = ROOT / "logs" / "background.log"
 LOT_US, LOT_BTC = 0.001, 0.0001         # Capital.com's minimum trade sizes (its market pages, 2026-12-07)
 NDX_PER_QQQ = 41.1                      # US Tech 100 points per QQQ dollar (HistData vs Yahoo closes, 2026-11-13)
-SPREAD_DEFAULTS = {"us100": 3.0, "bitcoin": 50.0}
+SPREAD_DEFAULTS = {"us100": 3.0, "bitcoin": 50.0, "ETH-USD": 50.0, "XRP-USD": 50.0}
 EU_CRYPTO_CAP = 2
 SCHEDULED_LATE_MIN = 45                 # scheduled runs (BESTBOT_SCHEDULED=1) start minutes late; alerts still go out
 _ORIG: dict = {}                        # bot.alerts' own functions, so repeated runs in one process never stack patches
@@ -94,10 +94,13 @@ def settings(profile: str | None = None, account: float | None = None) -> dict:
     if w_us < -1e-9:
         raise SystemExit("config/bot.json: btc_weight plus alt_coins add up to more than the whole account.")
     w_us = max(w_us, 0.0)
+    if cfg.get("us100_exit_time", "16:00") not in ("16:00", "15:30"):
+        raise SystemExit("us100_exit_time in config/bot.json must be \"16:00\" or \"15:30\".")
     acct = float(account if account is not None else cfg.get("account_usd", 100))
     return {"profile": name, "account_usd": acct, **p, "max_spread_bp": {**SPREAD_DEFAULTS, **cfg.get("max_spread_bp", {})},
             "us100_exits": cfg.get("us100_exits", "rule"), "us100_target_r": float(cfg.get("us100_target_r", 3.0)),
-            "us100_gap_filter": bool(cfg.get("us100_gap_filter", False)), "alt_coins": alts, "w_us": w_us,
+            "us100_gap_filter": bool(cfg.get("us100_gap_filter", False)),
+            "us100_exit_time": cfg.get("us100_exit_time", "16:00"), "alt_coins": alts, "w_us": w_us,
             "alt_usd": {c: acct * cw for c, cw in alts.items()},
             "btc_usd": acct * p["w_btc"] * p["lev_btc"], "us100_usd": acct * w_us * p["lev_us"]}
 
@@ -424,7 +427,7 @@ def run(argv: list[str], execute: bool = False) -> None:
         from bestbot_core import altcoins
         altcoins.wrap_btc_pass(A, s)                 # BESTBOT+: ether / XRP alerts after the bitcoin check (if set)
         if s.get("alt_usd"):
-            print("Also on bitcoin's trend rule, alerts only (no orders): " + ", ".join(
+            print("Also on bitcoin's trend rule (the phone app places these; this PC only alerts): " + ", ".join(
                 f"{altcoins.COINS[c]['name']} ${u:,.2f}" for c, u in s["alt_usd"].items()) + ".", flush=True)
         A.connect = _orig(A, "connect")
         if execute:

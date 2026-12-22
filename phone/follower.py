@@ -5,8 +5,8 @@ Every 20 seconds around the trading times (every 5 minutes otherwise) it:
   1. reads state/trades.json from the public GitHub repository: the orders the hosted bot, which runs 24/7, decided
      (bestbot_core/intents.py);
   2. takes each market's newest order it hasn't handled yet. US Tech 100 entries more than 20 minutes old are skipped
-     (too late to follow), exits are followed for 12 hours, bitcoin orders for 20 hours;
-  3. before an entry or a bitcoin order, asks Capital.com whether a position on that market was opened or closed since
+     (too late to follow), exits are followed for 12 hours, bitcoin, ether and XRP orders for 20 hours;
+  3. before an entry or a coin order, asks Capital.com whether a position on that market was opened or closed since
      the signal: by your PC, which is faster and trades first, by you, or by a stop-loss or take-profit. If so it does
      nothing, because the order was already handled and doing it again would double it;
   4. sends the order with the PC's own Executor (bot/capital_com.py) and the same limits, without asking (auto_trade),
@@ -34,9 +34,9 @@ FEED = f"https://api.github.com/repos/{REPO}/contents/state/trades.json"
 HALT = f"https://api.github.com/repos/{REPO}/contents/state/portfolio_halt.json"
 RAW = f"https://raw.githubusercontent.com/{REPO}/main/state/trades.json"      # fallback, cached up to 5 minutes
 HEADERS = {"Accept": "application/vnd.github.raw+json", "User-Agent": "BestBot-phone"}
-EPICS = {"bitcoin": "BTCUSD", "us100": "US100"}
-NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum"}
-MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "bitcoin": timedelta(hours=20)}
+EPICS = {"bitcoin": "BTCUSD", "us100": "US100", "ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD"}   # ether, XRP: 2026-12-18
+NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum", "ETH-USD": "Ether trend", "XRP-USD": "XRP trend"}
+MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "coin": timedelta(hours=20)}
 # the limits of the user's PC (config/capital.json, 2026-12-15)
 LIMITS = {"max_order_usd": 35.0, "max_total_usd": 65.0, "daily_loss_stop": 5.0, "rebalance_min_usd": 5.0,
           "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0, "btc_stress_drop_pct": 39.0,
@@ -118,7 +118,7 @@ class Follower:
 
     def handle(self, it: dict, news: bool) -> None:
         market, target = it["market"], float(it["target"])
-        kind = "bitcoin" if market == "bitcoin" else "exit" if target == 0 else "entry"
+        kind = "exit" if market == "us100" and target == 0 else "entry" if market == "us100" else "coin"
         due, name, epic = datetime.fromisoformat(it["due"]), NAMES[market], EPICS[market]
         if self.clock() - due > MAX_AGE[kind]:
             error = self.errors.pop(it["id"], None)
