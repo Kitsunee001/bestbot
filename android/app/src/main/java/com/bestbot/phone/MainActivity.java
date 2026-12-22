@@ -106,9 +106,11 @@ public class MainActivity extends Activity {
         Button battery = button("Let BestBot run in the background", FIELD);
         Button notif = button("Allow notifications", FIELD);
         Button test = button("Send a test notification", FIELD);
+        Button share = button("Share the order log", FIELD);
         ph.addView(battery);
         ph.addView(notif);
         ph.addView(test);
+        ph.addView(share);
         ph.addView(note("BestBot keeps the phone's processor awake while it trades, so it uses more battery: leaving "
                 + "the phone on its charger is best. On Xiaomi, Huawei, Oppo, Vivo and some Samsung phones, also "
                 + "allow \"Autostart\" for BestBot in the phone's settings."));
@@ -139,8 +141,36 @@ public class MainActivity extends Activity {
             askNotifications();
             new Bridge(this, BotService.generation).alert("BestBot test", "Notifications work. Trades will appear like this.");
         });
+        share.setOnClickListener(v -> shareOrderLog());
         BotService.channels(this);
         askNotifications();
+    }
+
+    /** The phone's order log (orders.jsonl, written by bot/capital_com.py) through Android's share sheet, so it can be
+     *  saved to Drive or sent to yourself and analysed on the PC. It holds orders and fills, never keys or passwords. */
+    private void shareOrderLog() {
+        java.io.File f = new java.io.File(getFilesDir(), "orders.jsonl");
+        if (!f.exists() || f.length() == 0) {
+            Toast.makeText(this, "No orders yet: the log is empty.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String text;
+        // shortcut: a share text is capped near 500 KB, so only the newest 400 KB of orders go; use a file share if it grows
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long from = Math.max(0, r.length() - 400_000);
+            byte[] buf = new byte[(int) (r.length() - from)];
+            r.seek(from);
+            r.readFully(buf);
+            text = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            Toast.makeText(this, "Couldn't read the order log: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "BestBot orders.jsonl");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(send, "Share the order log"));
     }
 
     @Override
