@@ -180,7 +180,7 @@ class Shadow:
         for k in P.CHECKS:
             due = due_time(day, k)
             if self.after(due) > 30:
-                self.check(day, k, timed=False)
+                self.attempt(day, k, tries=10)                 # later checks need its position
                 continue
             while self.after(due) < -20:
                 self.sleep(min(5.0, -20 - self.after(due) + 0.1))
@@ -190,7 +190,20 @@ class Shadow:
                 print(f"  history not read yet ({type(e).__name__})", flush=True)
             while self.after(due) < 0:
                 self.sleep(min(0.25, -self.after(due) + 0.01))
-            self.check(day, k)
+            self.attempt(day, k)
+
+    def attempt(self, day, k, tries: int = 1) -> None:
+        """One refused read (Yahoo's 429) must not end the session: tried again if there is time, else written down."""
+        for i in range(tries):
+            try:
+                self.check(day, k, timed=tries == 1)
+                return
+            except Exception as e:
+                why = type(e).__name__
+            if i + 1 < tries:
+                self.sleep(20.0)
+        self.write({"result_type": "simulated", "day": str(pd.Timestamp(day).date()), "check": P.check_time(k),
+                    "timed": tries == 1, "status": f"prices not read ({why}): no decision"})
 
 
 # =============================================================================== saved sessions

@@ -123,6 +123,13 @@ def test_a_whole_shadow_session_and_its_report(tmp_path):
     assert "p95" in text and "no order was placed" in text
 
 
+def test_refused_reads_do_not_end_the_shadow_session(tmp_path):
+    c = Clock(-1000, k=P.CHECKS[2])                                          # two checks past, Yahoo refuses at first
+    log = tmp_path / "s.jsonl"
+    S.Shadow(live_feed(c, k=P.CHECKS[2], refuse=4), None, log, c.now, c.sleep).session(DAY)
+    assert len(log.read_text().splitlines()) == 12 and "not read" not in log.read_text()
+
+
 def test_the_shadow_simulator_cannot_trade():
     src = (ROOT / "bestbot_core" / "shadow.py").read_text() + (ROOT / "bestbot_core" / "on_time.py").read_text()
     for word in ("open_position", "close_position", "CapitalCom", "Executor", "CAPITAL_"):
