@@ -120,8 +120,12 @@ def test_a_wrong_price_just_before_sending_opens_nothing_but_closing_goes_on(tmp
     broker.market = lambda epic: {"snapshot": {**real(epic)["snapshot"], **snap}}
     broker.server_time = None
     ex, _, alerts = executor(tmp_path, broker)
-    assert ex.target("t", "US100", 0.001, 25000.0, dict(RULES), "r", stop_frac=0.005) == [] and broker.opened == []
-    assert why in alerts[-1][1] and not (tmp_path / "s" / "UNCONFIRMED").exists()
+    if why == "moved":
+        assert ex.target("t", "US100", 0.001, 25000.0, dict(RULES), "r", stop_frac=0.005) == [] and why in alerts[-1][1]
+    else:                                                   # nothing was sent: the caller's next look tries again
+        with pytest.raises(CC.CapitalError, match=why):
+            ex.target("t", "US100", 0.001, 25000.0, dict(RULES), "r", stop_frac=0.005)
+    assert broker.opened == [] and not (tmp_path / "s" / "UNCONFIRMED").exists()
     broker.held = [("US100", "D9", "BUY", 0.001)]
     broker.positions = lambda: [{"market": {"epic": "US100"}, "position": {"dealId": d, "direction": x, "size": s}}
                                 for _, d, x, s in broker.held]

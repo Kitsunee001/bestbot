@@ -251,16 +251,19 @@ def event_pass(st: dict, out, now_ny: pd.Timestamp, usd: float, levels=index_lev
 
 
 def wrap_us_pass(A, s: dict, pass_fn=event_pass) -> None:
-    """Check the Fed-day, pre-holiday, month-end and turn-of-the-month trades before each US Tech 100 pass (bot.alerts unchanged)."""
+    """Check the Fed-day, pre-holiday, month-end and turn-of-the-month trades after each US Tech 100 pass (bot.alerts unchanged)."""
     if not enabled():
         return
     us_pass = A.us100_pass
 
     def us_and_events(st, out, usd, feed, now_ny, ex=None, stop_k=0.0):
-        try:
-            pass_fn(st, out, now_ny, s["us100_usd"])
-        except Exception as e:                              # never let these alerts stop the US Tech 100 checks
-            print(f"  Fed day / pre-holiday alerts: not checked ({type(e).__name__}: {e})", flush=True)
-        us_pass(st, out, usd, feed, now_ny, ex, stop_k)
+        try:                                                # first: its seconds count, and the events' downloads can hang
+            us_pass(st, out, usd, feed, now_ny, ex, stop_k)
+        finally:
+            if getattr(A, "FEED", None) is None:            # the run on time publishes first; the next one does these
+                try:
+                    pass_fn(st, out, now_ny, s["us100_usd"])
+                except Exception as e:                      # never let these alerts stop the US Tech 100 checks
+                    print(f"  Fed day / pre-holiday alerts: not checked ({type(e).__name__}: {e})", flush=True)
 
     A.us100_pass = us_and_events

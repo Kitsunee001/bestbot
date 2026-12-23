@@ -19,7 +19,7 @@ class Fake:
     def __init__(self, equity=25.0):
         self.equity, self.positions, self.confirms, self.activity = equity, {}, {}, []
         self.faults, self.logins, self.token, self.calls, self.n = [], 0, None, [], 0
-        self.reject, self.closed_markets, self.halve = set(), set(), False
+        self.reject, self.closed_markets, self.halve, self.halve_close = set(), set(), False, False
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -90,6 +90,7 @@ class Fake:
         size, deal = b["size"] / (2 if self.halve else 1), f"D{self.n}"
         self.positions[deal] = {"epic": epic, "position": {
             "dealId": deal, "size": size, "direction": b["direction"], "level": level,
+            "createdDateUTC": datetime.now(timezone.utc).isoformat()[:23],
             "stopLevel": level - sign * b["stopDistance"] if b.get("stopDistance") else None,
             "profitLevel": level + sign * b["profitDistance"] if b.get("profitDistance") else None}}
         self.confirms[ref] = {"dealStatus": "ACCEPTED", "status": "OPEN", "dealReference": ref, "dealId": f"x{self.n}",
@@ -126,7 +127,11 @@ class Fake:
             if method == "GET":
                 return 200, listed(deal)
             self.n += 1
-            p, ref = self.positions.pop(deal), f"c_{self.n}"
+            p, ref = self.positions[deal], f"c_{self.n}"
+            if self.halve_close:
+                self.halve_close, p["position"]["size"] = False, p["position"]["size"] / 2
+            else:
+                del self.positions[deal]
             level = PRICES[p["epic"]][0 if p["position"]["direction"] == "BUY" else 1]
             self.confirms[ref] = {"dealStatus": "ACCEPTED", "status": "CLOSED", "dealReference": ref, "dealId": deal, "level": level,
                                   "size": p["position"]["size"], "affectedDeals": [{"dealId": deal, "status": "FULLY_CLOSED"}]}

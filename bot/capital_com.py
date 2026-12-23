@@ -601,12 +601,30 @@ class Executor:
     def account_kind(self) -> str:
         return "real money" if self.api.env_name == "live" else "demo, not real money"
 
-    def _check(self) -> str | None:
-        """Reasons that block every order, exits included."""
+    def unsettled(self, epic: str | None = None) -> bool:
+        """An order without an answer (on this market) that the account doesn't explain yet."""
+        flag = self.state_dir / "UNCONFIRMED"
+        if not flag.exists() or self._settle_unknown(flag):
+            return False
+        try:
+            return epic is None or json.loads(flag.read_text())["epic"] == epic
+        except (OSError, ValueError, KeyError, TypeError):
+            return True
+
+    def _open_unknown(self) -> bool:
+        """The unanswered order is an opening one. It doesn't block closing: a close names one deal, so it can't double
+        anything (2026-12-23)."""
+        try:
+            return json.loads((self.state_dir / "UNCONFIRMED").read_text())["action"] == "OPEN"
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def _check(self, closing: bool = False) -> str | None:
+        """Reasons that block every order, exits included; closing: those that block even an exit."""
         if self.killed():
             return "the kill switch (state/capital/KILL) is on"
         flag = self.state_dir / "UNCONFIRMED"
-        if flag.exists() and not self._settle_unknown(flag):
+        if self.unsettled() and not (closing and self._open_unknown()):
             return (f"an earlier order's outcome is unknown ({flag}). Check your positions on Capital.com, then delete "
                     "that file")
         return None
@@ -628,7 +646,7 @@ class Executor:
             placed = all(d[0] != st["deal_id"] for d in deals)
         else:
             new = [d for d in deals if d[0] not in before]
-            if any(d[1] != st["direction"] or abs(d[2] - st["size"]) > 1e-9 for d in new) or len(new) > 1:
+            if any(d[1] != st["direction"] or d[2] > st["size"] + 1e-9 for d in new) or len(new) > 1:   # smaller: a part
                 return False                                # something else was opened too: the user checks
             placed = bool(new)
             if placed:
@@ -650,7 +668,7 @@ class Executor:
         deal = next((d for d in self.holdings(epic)[1] if d[0] == deal_id), None)
         if deal is None:
             return True
-        blocked = self._check()
+        blocked = self._check(closing=True)
         if blocked:
             raise CapitalError(f"{epic}: can't close because {blocked}")
         rules, mid = self.rules(epic)
@@ -661,17 +679,16 @@ class Executor:
         row, c = got
         self._log(row)
         self._report("CLOSE", deal[1], deal[2], epic, row["state"], f"{outcome(row)}. Reason: {reason}")
-        return c.get("dealStatus") == "ACCEPTED"
+        return c.get("dealStatus") == "ACCEPTED" and all(d[0] != deal_id for d in self.holdings(epic)[1])   # maybe a part
 
     def _price_wrong(self, epic: str, q: dict | None, mid: float) -> str | None:
         """The last look at Capital.com's price before an opening order: why it isn't sent, or None. Closing never
-        depends on it."""
-        if q is None:
-            return "Capital.com's price couldn't be read just before sending"
-        if q["status"] not in (None, "TRADEABLE"):
-            return f"the market is {q['status']} now"
-        if q["age_s"] is not None and q["age_s"] > MAX_QUOTE_AGE_S:
-            return f"Capital.com's price is {q['age_s']:.0f} s old"
+        depends on it. A price that can't be used raises: nothing was sent, so the next look may try again."""
+        why = ("couldn't be read just before sending" if q is None
+               else f"can't be used: the market is {q['status']}" if q["status"] not in (None, "TRADEABLE")
+               else f"is {q['age_s']:.0f} s old" if q["age_s"] is not None and q["age_s"] > MAX_QUOTE_AGE_S else None)
+        if why:
+            raise CapitalError(f"Capital.com's {epic} price {why}: nothing is opened.")
         most = MAX_MOVE["us100"] if epic == (self.cfg.get("epics") or {}).get("us100") else MAX_MOVE_COIN
         moved = (q["bid"] + q["offer"]) / 2 / mid - 1
         if abs(moved) > most:
@@ -809,8 +826,13 @@ class Executor:
             return []
         blocked = self._check()
         if blocked:
-            print(f"  {name}: no order because {blocked}.")
-            return []
+            if self._check(closing=True) is None:
+                steps = [s for s in steps if s[0] == "CLOSE"]
+            else:
+                steps = []
+            print(f"  {name}: no {'new position' if steps else 'order'} because {blocked}.")
+            if not steps:
+                return []
         closes = any(s[0] == "CLOSE" for s in steps)
         held = 0.0 if closes else abs(net)
 
@@ -923,6 +945,8 @@ class Executor:
                                f"Set it in the Capital.com app near {check.get('profitLevel_expected')}.")
             print(msg)
             self._report(kind, direction, size, epic, row["state"], f"{msg.strip()}. Reason: {reason}")
+            if kind == "OPEN" and accepted and self._undo_double(name, epic, row, [d[0] for d in deals], lot, mid):
+                break
             if not accepted:
                 print("  The order was not accepted; stopping here. Check Capital.com.")
                 break
@@ -930,12 +954,39 @@ class Executor:
                 self._offer_close(name, epic, check, row, lot, mid)
         return done
 
+    def _undo_double(self, name: str, epic: str, row: dict, before: list, lot: float, mid: float) -> bool:
+        """The PC and the phone can decide in the same second, both before either order shows on the account. After its
+        own fill each looks again, and the one that filled last closes its own deal, so one position is left."""
+        mine = row.get("position_id")
+        try:
+            new = {(p.get("position") or {}).get("dealId"): p["position"] for p in self.api.positions()
+                   if (p.get("market") or {}).get("epic") == epic and p["position"].get("direction") == row["direction"]
+                   and p["position"].get("dealId") not in before}
+        except Exception as e:
+            print(f"  {name}: couldn't check whether another device opened the same position ({type(e).__name__}).")
+            return False
+        when = lambda d: (str(new[d].get("createdDateUTC") or new[d].get("createdDate") or ""), str(d))
+        if mine not in new or len(new) < 2 or max(new, key=when) != mine:
+            return False
+        why = "another device opened the same position at the same moment"
+        if not self._confirm(f"{name} on {epic}: {why}. Close this second one", exit_only=True):
+            return False
+        try:
+            closed = self.close_deal(name, epic, mine, why)
+        except Exception as e:
+            closed = False
+            print(f"  {name}: {type(e).__name__}: {e}")
+        if not closed:
+            self.alert(f"BestBot: {epic} may be open twice ({self.account_kind()})", f"{name}: {why}, and closing the "
+                       "second one didn't work. Close one of them in the Capital.com app.")
+        return True
+
     def _send(self, name: str, epic: str, kind: str, direction: str, size: float, deal_id, lot: float, mid: float,
               decided: float, reason: str, stop_pts=None, tp_pts=None):
         """One order and its execution record: (row, confirmation), or None when the outcome is unknown. Then every
         order is blocked until the user checks."""
         side = direction if kind == "OPEN" else ("SELL" if direction == "BUY" else "BUY")
-        q = self.quote(epic)
+        q = self.quote(epic) or (self.quote(epic) if kind == "OPEN" else None)      # one lost answer isn't the end
         why = self._price_wrong(epic, q, mid) if kind == "OPEN" else None
         if why:
             self._log({"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
@@ -948,6 +999,8 @@ class Executor:
             "action": kind, "direction": direction, "size": size, "deal_id": deal_id, "stop_pts": stop_pts,
             "deals": self._deals.get(epic, [])}
         self.state_dir.mkdir(parents=True, exist_ok=True)
+        if kind == "CLOSE" and flag.exists():           # an opening order still unanswered: its record stays, not this one
+            flag = self.state_dir / "UNCONFIRMED_CLOSE"
         flag.write_text(json.dumps(order))              # before sending: the app can be killed while it waits
         sent, t0 = time.time(), time.perf_counter()
         try:

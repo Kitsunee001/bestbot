@@ -115,7 +115,7 @@ def install(A, s: dict) -> None:
 
     def recorded_order(ex, s2, new, usd, info, stop_k, target_r):
         if ex is None:
-            info = {**info, "index_per_share": index_per_share(getattr(A, "FEED", None))}
+            info = {**info, "index_per_share": index_per_share(info.get("feed"))}
             safely(entry, new, usd, info, stop_k, target_r)
         return order(ex, s2, new, usd, info, stop_k, target_r)
 

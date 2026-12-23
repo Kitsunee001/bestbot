@@ -1,5 +1,6 @@
 """BestBot's whole order path over a real connection to a stand-in server (tests/fake_capital.py), with failures."""
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -121,3 +122,85 @@ def test_half_a_fill_is_called_half_a_fill(fake, tmp_path):
     f, sent = phone(fake, tmp_path, [intent()])
     looks(f, tmp_path, 2)
     assert "PARTLY FILLED" in sent[0][0] and "0.0005 of 0.001" in sent[0][1] and len(fake.positions) == 1
+
+
+# =============================================================================== what the separate check found (2026-12-23)
+def test_a_coin_that_cannot_be_traded_does_not_hold_up_the_us100_exit(fake, tmp_path):
+    f, _ = phone(fake, tmp_path, [intent()])
+    looks(f, tmp_path, 1)
+    fake.closed_markets = {"BTCUSD"}
+    f, _ = phone(fake, tmp_path, [intent("bitcoin", 0.5), intent(target=0, minutes_ago=0)])
+    assert looks(f, tmp_path, 1) == ["CapitalError"] and fake.positions == {}      # the coin's error is still told
+
+
+def test_an_unanswered_order_that_filled_partly_is_settled(fake, tmp_path):
+    fake.halve, fake.faults = True, [("POST", "/positions", "drop")]
+    f, _ = phone(fake, tmp_path, [intent()])
+    looks(f, tmp_path, 3)
+    assert not (tmp_path / "home" / "capital" / "UNCONFIRMED").exists() and len(fake.positions) == 1
+
+
+def test_an_order_still_unknown_does_not_block_closing_another_position(fake, tmp_path):
+    f, _ = phone(fake, tmp_path, [intent()])
+    looks(f, tmp_path, 1)
+    flag = tmp_path / "home" / "capital" / "UNCONFIRMED"
+    flag.write_text(json.dumps({"utc": datetime.now(timezone.utc).isoformat(), "epic": "XRPUSD", "action": "OPEN",
+                                "direction": "BUY", "size": 2, "deals": []}))
+    f, _ = phone(fake, tmp_path, [intent(target=0, minutes_ago=0)])
+    f.step()
+    assert fake.positions == {} and json.loads(flag.read_text())["epic"] == "XRPUSD"      # its own record is kept
+
+
+def test_a_second_signal_keeps_the_first_deal_for_the_end_of_day_close(fake, tmp_path):
+    by = (NOW + timedelta(hours=5)).isoformat()
+    f, _ = phone(fake, tmp_path, [intent(close_by=by)])
+    looks(f, tmp_path, 1)
+    fake.activity.clear()
+    f, _ = phone(fake, tmp_path, [intent(close_by=by), intent(minutes_ago=0, close_by=by)])
+    looks(f, tmp_path, 1)
+    assert len(json.loads((tmp_path / "home" / "open_trade.json").read_text())["deals"]) == 1
+    f, _ = phone(fake, tmp_path, [], clock=NOW + timedelta(hours=5, minutes=1))
+    fake.halve_close = True                                         # and the close fills in two parts
+    assert looks(f, tmp_path, 1) == ["StillOpen"] and len(fake.positions) == 1
+    assert looks(f, tmp_path, 1) == [] and fake.positions == {}
+
+
+def test_one_lost_price_just_before_sending_does_not_lose_the_entry(fake, tmp_path):
+    f, _ = phone(fake, tmp_path, [intent()])
+    real, answers = f.ex.quote, [None, None]
+    f.ex.quote = lambda epic: answers.pop() if answers else real(epic)
+    assert looks(f, tmp_path, 2) == ["CapitalError"] and len(fake.positions) == 1
+
+
+def test_two_devices_in_the_same_second_leave_one_position(fake, tmp_path, monkeypatch):
+    gate, real = threading.Barrier(2), CC.Executor.holdings
+
+    def together(self, epic):                                       # both read the account before either order shows
+        got = real(self, epic)
+        if not getattr(self, "met", False):
+            self.met = True
+            gate.wait(5)
+        return got
+    monkeypatch.setattr(CC.Executor, "holdings", together)
+    two = [phone(fake, tmp_path / x, [intent()])[0] for x in ("phone", "pc")]
+    ts = [threading.Thread(target=looks, args=(f, tmp_path / x, 1)) for f, x in zip(two, ("phone", "pc"))]
+    [t.start() for t in ts], [t.join() for t in ts]
+    assert list(fake.positions) == ["D1"] and any(c[0] == "DELETE" for c in fake.calls)       # the later one closed itself
+
+
+# =============================================================================== Yahoo's missing close (22 Dec 2026)
+@pytest.mark.parametrize("row", [float("nan"), None])
+def test_a_missing_daily_close_is_read_from_that_sessions_minutes(row):
+    import numpy as np
+    import pandas as pd
+    from bot import p0 as P
+    days = pd.DatetimeIndex(["2026-12-18", "2026-12-21"] + (["2026-12-22"] if row is not None else []))
+    daily = pd.DataFrame({"Close": [677.9, 677.99] + ([row] if row is not None else [])}, index=days)
+    minutes = np.full((P.N, 4), 669.17)
+    feed = P.YahooMinuteFeed(source=lambda s, d: minutes)
+    feed._yf = type("Y", (), {"download": staticmethod(lambda *a, **k: daily)})
+    assert feed.prev_close("QQQ", pd.Timestamp("2026-12-23")) == 669.17
+    minutes[-60:] = float("nan")                                    # that session isn't complete either: no guess
+    feed._cache.clear()
+    with pytest.raises(P.FeedError):
+        feed.prev_close("QQQ", pd.Timestamp("2026-12-23"))

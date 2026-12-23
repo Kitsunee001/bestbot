@@ -165,6 +165,10 @@ def bracket_order(ex, s: dict, new: int, usd: float, info: dict, stop_k: float, 
         print(f"  Capital.com ({name}): {type(e).__name__}: {e}", flush=True)
 
 
+def log_close(day, why: str) -> None:
+    D.safely(lambda: D.append({"id": f"us100 {day.date()} close", "market": "us100", "status": "end-of-day close", "why": why}))
+
+
 def make_pass(s: dict, target_r: float = TARGET_R):
     """A replacement for bot.alerts.us100_pass (same arguments) that sends bracket alerts."""
 
@@ -251,7 +255,7 @@ def make_pass(s: dict, target_r: float = TARGET_R):
                 if late:
                     not_traded(f"checked {(now - due).total_seconds() / 60:.0f} minutes late")
                 else:
-                    info["data_utc"] = D.data_time(feed, day)
+                    info.update(data_utc=D.data_time(feed, day), feed=feed)       # feed: the phone's price check (intents.py)
                     st["us_ordered"] = True
                     bracket_order(ex, s, new, usd, info, stop_k, target_r)
         if caught_up:
@@ -263,6 +267,7 @@ def make_pass(s: dict, target_r: float = TARGET_R):
             # The model is flat (QQQ reached a level) but the real trade, filled later on another instrument, may not
             # be: always send the end-of-day close (2026-12-23). It does nothing when nothing is held.
             st["us_close_sent"] = True
+            log_close(day, "whatever is left of today's trades")
             A.trade(ex, "us100", "US Tech 100 momentum", 0, usd, "end of day: close whatever is left of today's trades")
         if st.get("us_halted"):                             # the positions after the stop were never alerted
             return
@@ -272,6 +277,7 @@ def make_pass(s: dict, target_r: float = TARGET_R):
                      f"Neither the stop-loss nor the take-profit was hit; the strategy holds nothing overnight. {A.FOOT}",
                      "us100_close", {"old": st["us_pos"]})
             st["us_pos"], st["us_close_sent"], st["us_entry_bar"], st["us_entry_sigma"] = 0, True, None, None
+            log_close(day, "nothing is held overnight")
             A.trade(ex, "us100", "US Tech 100 momentum", 0, usd, "end of day: nothing is held overnight")
 
     return us100_bracket_pass

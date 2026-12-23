@@ -107,6 +107,11 @@ def test_wrapper_keeps_us_pass_running_when_events_fail():
     E.wrap_us_pass(A, {"us100_usd": 40.0}, pass_fn=broken)
     A.us100_pass({}, Out(), 40.0, None, pd.Timestamp("2027-01-26 15:35", tz=E.NY))
     assert calls == [40.0]
+    A.FEED, done = object(), []                             # the run on time: its order is published first
+    A.us100_pass = staticmethod(lambda *a: done.append("us100"))
+    E.wrap_us_pass(A, {"us100_usd": 40.0}, pass_fn=lambda *a: done.append("events"))
+    A.us100_pass({}, Out(), 40.0, None, pd.Timestamp("2027-01-26 15:35", tz=E.NY))
+    assert done == ["us100"]
 
 
 def test_summary_lists_event_alerts():

@@ -210,7 +210,8 @@ class Follower:
                             "limit (the edge is too thin at that cost).")
                 return
         if kind == "entry" and it.get("close_by"):      # before sending: it must be closed even if the answer is lost
-            self.save(self.open_file, {"deals": [], "close_by": it["close_by"], "signal": it["id"]})
+            old = self.saved(self.open_file, None) or {}            # a second signal can open nothing: keep the first deal
+            self.save(self.open_file, {"deals": old.get("deals", []), "close_by": it["close_by"], "signal": it["id"]})
         out, sent = io.StringIO(), self.sent
         with contextlib.redirect_stdout(out):           # the Executor prints why it sends nothing; a phone has no console
             done = self.ex.target(name, epic, units, price, rules, f"phone, after the hosted bot: {it['reason']}",
@@ -219,6 +220,8 @@ class Follower:
             for r in done:
                 if r.get("action") == "OPEN" and r.get("position_id"):
                     self.own_deal(epic, r["position_id"])
+        elif kind == "exit" and self.ex.unsettled(epic):         # it may still turn into a position
+            raise StillOpen(f"{name}: an opening order's outcome isn't known yet")
         elif kind == "exit" and self.ex.holdings(epic)[1]:
             raise StillOpen(f"{name}: the position is still open after the close order"
                             f"{': ' + ' '.join(out.getvalue().split()) if out.getvalue().strip() else ''}")
@@ -239,13 +242,11 @@ class Follower:
         if not t or self.now() < datetime.fromisoformat(t["close_by"]):
             return
         self.ex.context = {"signal_id": t["signal"]}
-        blocked = self.ex._check()                      # an unanswered order is settled first: it may be this trade
-        if blocked:
-            raise CC.CapitalError(f"US Tech 100: the end-of-day close waits because {blocked}")
+        unknown = self.ex.unsettled(EPICS["us100"])     # an unanswered order is settled first: it may be this trade
         t = self.saved(self.open_file, t)
         ok = [self.ex.close_deal(NAMES["us100"], EPICS["us100"], d, "end of day: no close order had arrived")
               for d in t["deals"]]
-        if not all(ok):
+        if not all(ok) or unknown:
             raise StillOpen("US Tech 100: the position is still open at the end of the day")
         self.open_file.unlink(missing_ok=True)
 
@@ -258,14 +259,15 @@ class Follower:
         if self.day != self.now().date():               # the login is tried at once, not when an order is due, and the
             self.ex.daily_result(self.now())            # day's loss counts from its start, not from its first order
             self.day = self.now().date()
-        overdue = None
+        failed = []                                     # told at the end: one market's problem never holds up another's exit
         try:
+            self.ex.unsettled()                         # now, not at the next order: it may be open without its stop
             self.close_overdue()
-        except Exception as e:                          # told below; the other markets are still followed
-            overdue = e
+        except Exception as e:
+            failed.append(e)
         intents = self.feed()
         self.mirror_halt()
-        for market in EPICS:
+        for market in sorted(EPICS, key=lambda m: m != "us100"):       # the one whose seconds count goes first
             mine = [i for i in intents if i.get("market") == market]
             if not mine:
                 continue
@@ -281,12 +283,15 @@ class Follower:
                 self.handle(it, news)                   # an error before any order: retried on the next look
             except Exception as e:
                 self.errors[it["id"]] = f"{type(e).__name__}: {e}"
-                raise
+                failed.append(e)
+                if isinstance(e, CC.LoginRefused):      # the same for every market, and logins are limited
+                    break
+                continue
             self.last_target[market] = it["target"]
             self.done = (self.done + [it["id"]])[-200:]
             self.save(self.done_file, self.done)
-        if overdue:
-            raise overdue
+        if failed:                                      # the kind that sets the pause first (run)
+            raise max(failed, key=lambda e: (isinstance(e, CC.LoginRefused), isinstance(e, StillOpen)))
 
     def run(self, stopped=lambda: False) -> None:
         while not stopped():

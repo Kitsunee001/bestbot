@@ -29,15 +29,13 @@ DIR = ROOT / "logs" / "decisions"
 
 
 def strategy_version() -> str:
-    """The code that decided: the commit GitHub Actions checked out, else the local one."""
-    sha = os.environ.get("GITHUB_SHA")
-    if sha:
-        return sha
+    """The code that decided: the commit checked out here (GITHUB_SHA is the run's, and the job checks out main)."""
     try:
-        return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                              timeout=10).stdout.strip() or "unknown"
+        sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
     except Exception:                                           # noqa: BLE001
-        return "unknown"
+        sha = ""
+    return sha or os.environ.get("GITHUB_SHA") or "unknown"
 
 
 def pack(a: np.ndarray) -> str:
