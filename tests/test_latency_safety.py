@@ -350,3 +350,80 @@ def test_the_on_time_run_publishes_the_order_seconds_after_the_half_hour(hosted,
     assert 3 <= (data - due).total_seconds() < 10 and st["us_done"][-1] == "12:30"
     A.loop(Namespace(once=True, btc_usd=9.0, us100_usd=40.0, stop_k=1.0), st, Out(), A.FEED, None)   # the :35 run
     assert len(hosted["intents"]()) == 1
+
+
+# =============================================================================== what really happened to an order
+class Answers:
+    """Capital.com at the HTTP level: a login, then the given answers to orders and their confirmations."""
+    def __init__(self, order=(200, {"dealReference": "o_1"}), confirm=None, login=200):
+        self.order, self.confirm, self.login, self.sent = order, confirm, login, 0
+
+    def reply(self, status, body):
+        r = type("R", (), {})()
+        r.status_code, r.text, r.content, r.headers = status, json.dumps(body), b"x", {"CST": "a", "X-SECURITY-TOKEN": "b"}
+        r.json = lambda: body
+        return r
+
+    def post(self, *a, **k):
+        return self.reply(self.login, {})
+
+    def request(self, method, url, **k):
+        if "/confirms/" in url:
+            return self.reply(200, self.confirm)
+        if method == "GET":
+            return self.reply(200, {"positions": [], "accounts": [{"preferred": True, "balance": {"balance": 100}}],
+                                    "snapshot": {"bid": 24999.0, "offer": 25001.0}})
+        self.sent += 1
+        return self.reply(*self.order)
+
+
+def real_client(tmp_path, monkeypatch, env="demo", **answers):
+    monkeypatch.setattr(CC.CapitalCom, "MIN_GAP", 0)
+    monkeypatch.setattr(CC, "PORTFOLIO_HALT", tmp_path / "none.json")
+    http, alerts = Answers(**answers), []
+    api = CC.CapitalCom(env, env=dict.fromkeys(CC.CRED_ENV, "x"), session=http)
+    ex = CC.Executor(api, {**CC.DEFAULTS, "auto_trade": True, "epics": {"bitcoin": "BTCUSD", "us100": "US100"}},
+                     state_dir=tmp_path / "s", order_log=tmp_path / "o.jsonl", alert=lambda t, b: alerts.append((t, b)))
+    rules = {"minDealSize": {"value": 0.0001}, "minSizeIncrement": {"value": 0.0001}, "_bid": 42990.0, "_offer": 43010.0}
+    go = lambda: ex.target("Bitcoin trend", "BTCUSD", 0.0005, 43000.0, rules, "test")
+    row = lambda: json.loads((tmp_path / "o.jsonl").read_text().splitlines()[-1])
+    return go, http, alerts, row, tmp_path / "s" / "UNCONFIRMED"
+
+
+@pytest.mark.parametrize("env,confirm,state,title", [
+    ("demo", {"dealStatus": "ACCEPTED", "level": 43010.0, "size": 0.0005}, "filled",
+     "BestBot bought 0.0005 BTCUSD (demo, not real money)"),
+    ("live", {"dealStatus": "ACCEPTED", "level": 43010.0}, "filled", "BestBot bought 0.0005 BTCUSD (real money)"),
+    ("live", {"dealStatus": "ACCEPTED", "level": 43010.0, "size": 0.0002}, "partly filled",
+     "BestBot order PARTLY FILLED: OPEN BUY 0.0005 BTCUSD (real money)"),
+    ("live", {"dealStatus": "ACCEPTED"}, "accepted", "BestBot order ACCEPTED: OPEN BUY 0.0005 BTCUSD (real money)"),
+    ("live", {"dealStatus": "REJECTED", "rejectReason": "RISK_CHECK"}, "rejected",
+     "BestBot order REJECTED: OPEN BUY 0.0005 BTCUSD (real money)")])
+def test_bought_is_only_said_of_a_confirmed_fill_and_demo_is_always_named(tmp_path, monkeypatch, env, confirm, state, title):
+    go, http, alerts, row, flag = real_client(tmp_path, monkeypatch, env, confirm=confirm)
+    go()
+    assert row()["state"] == state and alerts[-1][0] == title and not flag.exists() and http.sent == 1
+    assert state != "rejected" or "RISK_CHECK" in alerts[-1][1]
+
+
+def test_an_order_capital_com_refuses_blocks_nothing(tmp_path, monkeypatch):
+    """It used to count as an unknown outcome and blocked every order, exits included."""
+    go, http, alerts, row, flag = real_client(tmp_path, monkeypatch, order=(400, {"errorCode": "error.invalid.size"}))
+    assert go() == [] and row()["state"] == "refused" and not flag.exists()
+    assert "REFUSED" in alerts[-1][0] and "error.invalid.size" in alerts[-1][1]
+
+
+@pytest.mark.parametrize("status", [500, 502, 408])
+def test_a_server_error_stays_unknown(tmp_path, monkeypatch, status):
+    go, http, alerts, row, flag = real_client(tmp_path, monkeypatch, order=(status, {}))
+    assert go() == [] and row()["state"] == "unknown" and flag.exists() and "unknown" in alerts[-1][0]
+
+
+def test_too_many_requests_is_sent_again_on_the_next_look(tmp_path, monkeypatch):
+    go, http, alerts, row, flag = real_client(tmp_path, monkeypatch, order=(429, {}))
+    with pytest.raises(CC.OrderRefused):
+        go()
+    assert not flag.exists() and alerts == []
+    http.order, http.confirm = (200, {"dealReference": "o_1"}), {"dealStatus": "ACCEPTED", "level": 43010.0}
+    go()
+    assert row()["state"] == "filled"

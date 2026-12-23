@@ -12,14 +12,19 @@ Costs, two versions: "standard" = mid price, 1 bp a side, 1 bp more on a stop; "
   entry, half that spread at the exit, 1 bp more on a stop. Dukascopy's spread is not Capital.com's.
 Test: paired difference per trade against 0 seconds; 95% interval from 5,000 bootstrap draws of days, seed 45.
 Verdict rule: a delay "costs" only if the whole interval is below zero. 2023-26 is reported apart; no choice is made on it.
+Change before any result was seen (2026-12-23): Dukascopy refuses free downloads (HTTP 429, a paid route since), so the
+  ticks come from HistData, the source of the minute panel itself: the monthly NSXUSD "tick data" files, bid and ask with
+  milliseconds. Everything else is as written above. It is no longer a second source, so the clock check below only
+  proves that ticks and panel agree with each other.
 Also checks the panel's clock and prices against a second source: minute returns after each signal, summer and winter.
 
   python research/engineering/02_tick_delays.py CACHE_FOLDER
 """
 import json
-import lzma
+import re
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -33,27 +38,38 @@ from bestbot_core.brackets import GAP_MIN
 from qtr import intraday as I
 
 DELAYS = (0, 1, 5, 10, 20, 30, 60, 120, 381)
-URL = "https://datafeed.dukascopy.com/datafeed/USATECHIDXUSD/{y}/{m:02d}/{d:02d}/{h:02d}h_ticks.bi5"
+SITE = "https://www.histdata.com"
+MONTH: dict = {}                                            # the month in memory: signals come in order
 
 
-def ticks(hour: pd.Timestamp, cache: Path, http) -> np.ndarray | None:
-    """(seconds from the hour, bid, ask) of one UTC hour, or None when the source has none. Months count from 0."""
-    f = cache / f"{hour:%Y%m%d_%H}.bi5"
-    if not f.exists():
-        for i in range(4):
-            r = http.get(URL.format(y=hour.year, m=hour.month - 1, d=hour.day, h=hour.hour), timeout=30)
-            if r.status_code in (200, 404):
-                break
-            time.sleep(5 * (i + 1))
-        if r.status_code not in (200, 404):
-            return None                                     # not cached: tried again on the next run
-        f.write_bytes(r.content if r.status_code == 200 else b"")
-        time.sleep(0.4)
-    raw = f.read_bytes()
-    if not raw:
-        return None
-    a = np.frombuffer(lzma.decompress(raw), dtype=[("ms", ">u4"), ("ask", ">u4"), ("bid", ">u4"), ("av", ">f4"), ("bv", ">f4")])
-    return np.c_[a["ms"] / 1e3, a["bid"] / 1e3, a["ask"] / 1e3] if len(a) else None
+def download(y: int, m: int, f: Path, http) -> None:
+    """One month's tick file, as the site's own download button gets it: the page holds a token for the form."""
+    page = f"{SITE}/download-free-forex-historical-data/?/ascii/tick-data-quotes/nsxusd/{y}/{m}"
+    tk = re.search(r'id="tk"[^>]*value="([^"]+)"', http.get(page, timeout=60).text)
+    if not tk:
+        raise SystemExit(f"no download token on {page}")
+    r = http.post(f"{SITE}/get.php", headers={"Referer": page}, timeout=300, data={
+        "tk": tk[1], "date": y, "datemonth": f"{y}{m:02d}", "platform": "ASCII", "timeframe": "T", "fxpair": "NSXUSD"})
+    if not r.content.startswith(b"PK"):
+        raise SystemExit(f"no zip for {y}-{m:02d}: HTTP {r.status_code}, {r.content[:80]!r}")
+    f.write_bytes(r.content)
+    time.sleep(3)
+
+
+def ticks(at: pd.Timestamp, cache: Path, http) -> np.ndarray | None:
+    """(seconds from the hour, bid, ask) of the New York hour of `at`, or None when the source has none."""
+    if MONTH.get("m") != (at.year, at.month):
+        f = cache / f"NSXUSD_T_{at.year}{at.month:02d}.zip"
+        if not f.exists():
+            download(at.year, at.month, f, http)
+        with zipfile.ZipFile(f) as zf:
+            name = next(n for n in zf.namelist() if n.lower().endswith(".csv"))
+            x = pd.read_csv(zf.open(name), header=None, names=["ts", "bid", "ask", "v"], dtype={"ts": str})
+        t = x.ts.str
+        x["s"] = t[11:13].astype(int) * 60 + t[13:15].astype(int) + t[15:18].astype(int) / 1e3
+        MONTH.update(m=(at.year, at.month), hours={k: g[["s", "bid", "ask"]].to_numpy()[np.argsort(g.s, kind="stable")]
+                                                   for k, g in x.groupby(t[:11])})
+    return MONTH["hours"].get(f"{at:%Y%m%d %H}")
 
 
 def signals(d):
@@ -122,8 +138,8 @@ def main():
     sig = [x for x in signals(d) if d.dates[x[0]] >= pd.Timestamp("2019-01-01")]
     http, rows, same = requests.Session(), [], []
     for n, (i, b, w, s) in enumerate(sig):
-        at = (pd.Timestamp(d.dates[i]).tz_localize("America/New_York") + pd.Timedelta(minutes=570 + b)).tz_convert("UTC")
-        t = ticks(at.floor("h"), cache, http)
+        at = pd.Timestamp(d.dates[i]) + pd.Timedelta(minutes=570 + b)       # the files are in New York time, like the panel
+        t = ticks(at, cache, http)
         if t is None or not len(t) or t[0, 0] > at.minute * 60 + 30:
             continue
         half = at.minute * 60

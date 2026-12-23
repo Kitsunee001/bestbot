@@ -89,7 +89,7 @@ def test_a_fresh_entry_is_placed_once_with_its_stop_and_take_profit(tmp_path):
     f, broker, sent = follower(tmp_path, [intent()])
     f.step()
     assert broker.opened == [{"epic": "US100", "direction": "BUY", "size": 0.001, "stop": 125.0, "profit": 375.0}]
-    assert sent[-1][0] == "BestBot bought 0.001 US100"
+    assert sent[-1][0] == "BestBot bought 0.001 US100 (demo, not real money)"
     f.step()                                                             # the same order again: nothing
     assert len(broker.opened) == 1 and f.http.calls.count(F.FEED) == 2
 
@@ -113,7 +113,7 @@ def test_too_late_entries_are_skipped_but_exits_and_bitcoin_still_follow(tmp_pat
     held = Account(held=[("US100", "D7", "BUY", 0.001)])
     f, broker, sent = follower(tmp_path / "x", [intent(target=0, minutes_ago=200)], broker=held)
     f.step()
-    assert broker.closed == ["D7"] and sent[-1][0] == "BestBot closed your long 0.001 US100"
+    assert broker.closed == ["D7"] and sent[-1][0] == "BestBot closed your long 0.001 US100 (demo, not real money)"
     f, broker, _ = follower(tmp_path / "btc", [intent("bitcoin", 5 / 9, minutes_ago=600)])
     f.step()
     assert broker.opened[-1]["epic"] == "BTCUSD" and broker.opened[-1]["size"] == pytest.approx(0.0001)

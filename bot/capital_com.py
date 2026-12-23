@@ -68,6 +68,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -108,8 +109,25 @@ class LoginRefused(CapitalError):
     pass
 
 
+class OrderRefused(CapitalError):
+    """Capital.com answered the order itself with an error: it never became an order, so nothing is unknown.
+    `again`: a refused login or too many requests, so the same order can be sent on the next look."""
+    again = False
+
+
 class LiveNotAuthorized(RuntimeError):
     pass
+
+
+def order_state(c: dict, size: float | None = None) -> str:
+    """What Capital.com's confirmation proves about an order: "rejected", "filled", "partly filled", or "accepted" when
+    it gives no fill price. An order it never took is "refused"; one without an answer is "unknown" (_send)."""
+    if c.get("dealStatus") != "ACCEPTED":
+        return "rejected"
+    if c.get("level") is None:
+        return "accepted"
+    got = c.get("size")
+    return "partly filled" if size and got is not None and float(got) < size - 1e-9 else "filled"
 
 
 def load_config(path: Path = CONFIG) -> dict:
@@ -261,11 +279,25 @@ class CapitalCom:
             body["stopDistance"] = stop_distance
         if profit_distance:
             body["profitDistance"] = profit_distance
-        ref = self.request("POST", "/api/v1/positions", json=body)
+        ref = self._order("POST", "/api/v1/positions", json=body)
         return self.confirm(ref.get("dealReference", ""))
 
+    def _order(self, method: str, path: str, **kw) -> dict:
+        try:
+            return self.request(method, path, **kw)
+        except LoginRefused as e:
+            no = OrderRefused(str(e))                   # the login failed, so the order was never sent
+            no.again = True
+            raise no from e
+        except CapitalError as e:                       # a 4xx is a definite no; a 5xx or a timeout proves nothing
+            if re.search(r"failed: HTTP 4(?!08)\d\d ", str(e)):
+                no = OrderRefused(str(e))
+                no.again = "HTTP 429" in str(e)
+                raise no from e
+            raise
+
     def close_position(self, deal_id: str) -> dict:
-        ref = self.request("DELETE", f"/api/v1/positions/{deal_id}")
+        ref = self._order("DELETE", f"/api/v1/positions/{deal_id}")
         return self.confirm(ref.get("dealReference", ""))
 
     def confirm(self, deal_ref: str, tries: int = 10) -> dict:
@@ -387,6 +419,15 @@ def execution_fields(side: str, quote: dict | None, level, size: float, lot: flo
     if fill is not None and decision_mid:
         out["vs_decision_bp"] = round((fill - decision_mid) * sign / decision_mid * 1e4, 3)
     return out
+
+
+def outcome(row: dict) -> str:
+    """One order row in words, e.g. "filled at 24999.5" or "rejected (RISK_CHECK)"."""
+    if row["state"] in ("filled", "partly filled"):
+        part = f" ({row['filled_size']:g} of {row['size']:g})" if row["state"] == "partly filled" else ""
+        return f"{row['state']}{part} at {row['level']}"
+    why = f" ({row['reject_reason']})" if row.get("reject_reason") else ""
+    return f"{row['state']}{why}" + (", no fill price given: check your positions" if row["state"] == "accepted" else "")
 
 
 def tx_time(t: dict) -> datetime | None:
@@ -516,17 +557,21 @@ class Executor:
         return self.ask(f"\n  {text}\n  Type YES to send this {server} order (anything else skips): ",
                         float(self.cfg.get("confirm_timeout_s", 300)))
 
-    def _report(self, kind: str, direction: str, size: float, epic: str, status, text: str) -> None:
-        """With auto_trade on, each order's result goes to your phone: nobody is watching the console."""
+    def _report(self, kind: str, direction: str, size: float, epic: str, state: str, text: str) -> None:
+        """With auto_trade on, each order's result goes to your phone: nobody is watching the console. "Bought" and
+        "closed" are only said of a confirmed fill, and a demo order always says so."""
         if not self.cfg.get("auto_trade"):
             return
-        if status != "ACCEPTED":
-            title = f"BestBot order {status}: {kind} {direction} {size:g} {epic}"
+        if state != "filled":
+            title = f"BestBot order {state.upper()}: {kind} {direction} {size:g} {epic}"
         elif kind == "OPEN":
             title = f"BestBot {'bought' if direction == 'BUY' else 'sold short'} {size:g} {epic}"
         else:
             title = f"BestBot closed your {'long' if direction == 'BUY' else 'short'} {size:g} {epic}"
-        self.alert(title, text)
+        self.alert(f"{title} ({self.account_kind()})", text)
+
+    def account_kind(self) -> str:
+        return "real money" if self.api.env_name == "live" else "demo, not real money"
 
     def _check(self) -> str | None:
         """Reasons that block every order, exits included."""
@@ -587,7 +632,7 @@ class Executor:
             return False
         row, c = got
         self._log(row)
-        self._report("CLOSE", deal[1], deal[2], epic, c.get("dealStatus"), f"Closed at {c.get('level')}. Reason: {reason}")
+        self._report("CLOSE", deal[1], deal[2], epic, row["state"], f"{outcome(row)}. Reason: {reason}")
         return c.get("dealStatus") == "ACCEPTED"
 
     def quote(self, epic: str) -> dict | None:
@@ -754,7 +799,7 @@ class Executor:
                 row.update(check)
             self._log(row)
             done.append(row)
-            msg = f"  {kind} {direction} {size:g} {epic}: {c.get('dealStatus')} at {c.get('level')}"
+            msg = f"  {kind} {direction} {size:g} {epic}: {outcome(row)}"
             if "slippage_pts" in row:
                 msg += f" (slippage {row['slippage_pts']:+g} points, {row['latency_ms']} ms)"
             if check:
@@ -776,7 +821,7 @@ class Executor:
                     self.alert(f"{name}: take-profit {check['tp_check']}", f"{epic} {direction} {size:g}: {tp_msg}. "
                                f"Set it in the Capital.com app near {check.get('profitLevel_expected')}.")
             print(msg)
-            self._report(kind, direction, size, epic, c.get("dealStatus"), f"{msg.strip()}. Reason: {reason}")
+            self._report(kind, direction, size, epic, row["state"], f"{msg.strip()}. Reason: {reason}")
             if not accepted:
                 print("  The order was not accepted; stopping here. Check Capital.com.")
                 break
@@ -800,10 +845,20 @@ class Executor:
         try:
             c = (self.api.close_position(deal_id) if kind == "CLOSE"
                  else self.api.open_position(epic, direction, size, stop_distance=stop_pts, profit_distance=tp_pts))
+        except OrderRefused as e:                     # no order exists: nothing to look up, nothing stays blocked
+            flag.unlink(missing_ok=True)
+            self._log({"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
+                       "state": "refused", "error": str(e)})
+            print(f"  {kind} {epic}: refused before it became an order ({e}).")
+            if e.again:                                 # the caller's next look sends it, within the signal's age limit
+                raise
+            self.alert(f"BestBot order REFUSED: {kind} {direction} {size:g} {epic} ({self.account_kind()})",
+                       f"Capital.com did not take the order, so nothing was traded: {e}")
+            return None
         except Exception as e:                        # outcome unknown: block every order until the user checks
             flag.write_text(json.dumps({**order, "error": f"{type(e).__name__}: {e}"}))
             self._log({"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
-                       "error": f"{type(e).__name__}: {e}"})
+                       "state": "unknown", "error": f"{type(e).__name__}: {e}"})
             print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until the account shows what happened "
                   f"(BestBot looks after {SETTLE_UNKNOWN_S:.0f} s), or you delete {flag}.")
             self.alert("BestBot: order outcome unknown", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
@@ -814,6 +869,9 @@ class Executor:
         ms = (time.perf_counter() - t0) * 1000.0
         row = {"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                "dealReference": c.get("dealReference"), "dealStatus": c.get("dealStatus"), "dealId": c.get("dealId"),
+               "state": order_state(c, size), "filled_size": c.get("size"),
+               **({"reject_reason": c.get("rejectReason") or c.get("reason")}
+                  if c.get("rejectReason") or c.get("reason") else {}),
                "level": c.get("level"), "mid": mid, "reason": reason, "broker_time": c.get("date"),
                **execution_fields(side, q, c.get("level"), size, lot, mid, decided, sent, ms),
                **({"stopDistance": stop_pts} if stop_pts else {}), **({"profitDistance": tp_pts} if tp_pts else {})}
@@ -872,9 +930,8 @@ class Executor:
         if got is not None:
             r2, c2 = got
             self._log(r2)
-            print(f"  CLOSE {row['direction']} {row['size']:g} {epic}: {c2.get('dealStatus')} at {c2.get('level')}")
-            self._report("CLOSE", row["direction"], row["size"], epic, c2.get("dealStatus"),
-                         f"Closed at {c2.get('level')} because {why}.")
+            print(f"  CLOSE {row['direction']} {row['size']:g} {epic}: {outcome(r2)}")
+            self._report("CLOSE", row["direction"], row["size"], epic, r2["state"], f"{outcome(r2)}, because {why}.")
 
     def _other_usd(self, epic: str) -> float:
         """Value of the positions held in other markets, each at its own price."""

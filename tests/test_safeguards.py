@@ -458,10 +458,10 @@ def test_auto_trade_sends_without_asking_and_reports_every_order(tmp_path):
     ex.target("US Tech 100 momentum", "US100", 0.001, 25000.0, dict(RULES), "entry", stop_frac=0.005,
               profit_frac=0.015)
     assert asked == [] and len(broker.opened) == 1                         # no typed YES needed
-    assert alerts[-1][0] == "BestBot bought 0.001 US100" and "stop-loss at 24876" in alerts[-1][1]
+    assert alerts[-1][0] == "BestBot bought 0.001 US100 (demo, not real money)" and "stop-loss at 24876" in alerts[-1][1]
     broker.held = [("US100", "D1", "BUY", 0.001)]
     ex.target("US Tech 100 momentum", "US100", 0.0, 25000.0, dict(RULES), "exit")
-    assert broker.closed == ["D1"] and alerts[-1][0] == "BestBot closed your long 0.001 US100"
+    assert broker.closed == ["D1"] and alerts[-1][0] == "BestBot closed your long 0.001 US100 (demo, not real money)"
 
     off, asked2, alerts2 = executor(tmp_path / "off", Broker(), ask=False)   # switch off: asks, and "no" sends nothing
     off.target("US Tech 100 momentum", "US100", 0.001, 25000.0, dict(RULES), "entry", stop_frac=0.005)
