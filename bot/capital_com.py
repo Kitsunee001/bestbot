@@ -99,6 +99,7 @@ DEFAULTS = {"mode": "demo", "epics": {"bitcoin": "", "us100": ""}, "max_order_us
 COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0}   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
 MAX_MOVE = {"us100": 0.002}     # an opening order isn't sent when the price moved more than this since it was sized: half
 MAX_MOVE_COIN = 0.01            # of a usual US Tech 100 stop, and 1% for the coins
+DOUBLE_WATCH_S = 600            # how long after a fill to look for another device's same order
 BALANCE_GAP = 0.2               # nothing opens when the account holds this much less than BestBot plans with
 MAX_QUOTE_AGE_S = 120.0         # an older price opens nothing (closing still goes through)
 SETTLE_UNKNOWN_S = 60.0         # an order without an answer is looked up on the account after this long
@@ -493,6 +494,7 @@ class Executor:
         self.account: dict = {}                     # the account as last read
         self._leverages: tuple = (None, {})         # (day, the account's leverage settings)
         self.on_settled = lambda epic, deal_id: None    # told the deal an unanswered opening order turned out to be
+        self._recent: dict = {}                     # this device's last opening fill on each market (recheck_doubles)
         self._deals: dict = {}                      # the last look at each market's deals, for an unanswered order
 
     # -- guards
@@ -945,8 +947,10 @@ class Executor:
                                f"Set it in the Capital.com app near {check.get('profitLevel_expected')}.")
             print(msg)
             self._report(kind, direction, size, epic, row["state"], f"{msg.strip()}. Reason: {reason}")
-            if kind == "OPEN" and accepted and self._undo_double(name, epic, row, [d[0] for d in deals], lot, mid):
-                break
+            if kind == "OPEN" and accepted:
+                self._recent[epic] = (time.monotonic(), name, row, [d[0] for d in deals])
+                if self._undo_double(epic):
+                    break
             if not accepted:
                 print("  The order was not accepted; stopping here. Check Capital.com.")
                 break
@@ -954,9 +958,17 @@ class Executor:
                 self._offer_close(name, epic, check, row, lot, mid)
         return done
 
-    def _undo_double(self, name: str, epic: str, row: dict, before: list, lot: float, mid: float) -> bool:
+    def recheck_doubles(self) -> None:
+        """Every look for DOUBLE_WATCH_S after a fill: the broker can show the other device's fill seconds late.
+        shortcut: kept in memory, so an app restarted within that time doesn't look; save it if that ever happens."""
+        for epic, (t, *_) in list(self._recent.items()):
+            if self._undo_double(epic) or time.monotonic() - t > DOUBLE_WATCH_S:
+                self._recent.pop(epic, None)
+
+    def _undo_double(self, epic: str) -> bool:
         """The PC and the phone can decide in the same second, both before either order shows on the account. After its
         own fill each looks again, and the one that filled last closes its own deal, so one position is left."""
+        _, name, row, before = self._recent[epic]
         mine = row.get("position_id")
         try:
             new = {(p.get("position") or {}).get("dealId"): p["position"] for p in self.api.positions()
@@ -968,6 +980,7 @@ class Executor:
         when = lambda d: (str(new[d].get("createdDateUTC") or new[d].get("createdDate") or ""), str(d))
         if mine not in new or len(new) < 2 or max(new, key=when) != mine:
             return False
+        self._recent.pop(epic)                          # decided once, whatever the answer below
         why = "another device opened the same position at the same moment"
         if not self._confirm(f"{name} on {epic}: {why}. Close this second one", exit_only=True):
             return False

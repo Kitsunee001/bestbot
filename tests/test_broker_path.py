@@ -1,6 +1,7 @@
 """BestBot's whole order path over a real connection to a stand-in server (tests/fake_capital.py), with failures."""
 import json
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -172,7 +173,9 @@ def test_one_lost_price_just_before_sending_does_not_lose_the_entry(fake, tmp_pa
     assert looks(f, tmp_path, 2) == ["CapitalError"] and len(fake.positions) == 1
 
 
-def test_two_devices_in_the_same_second_leave_one_position(fake, tmp_path, monkeypatch):
+@pytest.mark.parametrize("late", [0, 0.5])
+def test_two_devices_in_the_same_second_leave_one_position(fake, tmp_path, monkeypatch, late):
+    fake.late = late                                                # the account shows a fill this many seconds later
     gate, real = threading.Barrier(2), CC.Executor.holdings
 
     def together(self, epic):                                       # both read the account before either order shows
@@ -185,6 +188,8 @@ def test_two_devices_in_the_same_second_leave_one_position(fake, tmp_path, monke
     two = [phone(fake, tmp_path / x, [intent()])[0] for x in ("phone", "pc")]
     ts = [threading.Thread(target=looks, args=(f, tmp_path / x, 1)) for f, x in zip(two, ("phone", "pc"))]
     [t.start() for t in ts], [t.join() for t in ts]
+    time.sleep(late)
+    [looks(f, tmp_path / x, 2) for f, x in zip(two, ("phone", "pc"))]
     assert list(fake.positions) == ["D1"] and any(c[0] == "DELETE" for c in fake.calls)       # the later one closed itself
 
 

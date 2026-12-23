@@ -5,6 +5,7 @@ a number answers that HTTP status without doing anything. It proves BestBot's si
 import json
 import socket
 import threading
+import time
 from datetime import datetime, timezone
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,7 +20,7 @@ class Fake:
     def __init__(self, equity=25.0):
         self.equity, self.positions, self.confirms, self.activity = equity, {}, {}, []
         self.faults, self.logins, self.token, self.calls, self.n = [], 0, None, [], 0
-        self.reject, self.closed_markets, self.halve, self.halve_close = set(), set(), False, False
+        self.reject, self.closed_markets, self.halve, self.halve_close, self.late = set(), set(), False, False, 0
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -122,7 +123,8 @@ class Fake:
         if path == "/positions" and method == "POST":
             return self.open(body)
         if path == "/positions":
-            return 200, {"positions": [listed(d) for d in self.positions]}
+            shown = datetime.fromtimestamp(time.time() - self.late, timezone.utc).isoformat()[:23]
+            return 200, {"positions": [listed(d) for d, p in self.positions.items() if p["position"]["createdDateUTC"] <= shown]}
         if path.startswith("/positions/") and deal in self.positions:
             if method == "GET":
                 return 200, listed(deal)

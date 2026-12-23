@@ -472,6 +472,11 @@ def loop(a, st: dict, out: Alerts, feed, ex=None) -> None:
                 next_try[name] = time.time() + backoff[name]
                 print(f"  {name}: data not available ({type(e).__name__}: {e}); retrying in "
                       f"{backoff[name] // 60} min", flush=True)
+        if ex is not None:
+            try:
+                ex.recheck_doubles()
+            except Exception as e:                           # looked at again on the next pass
+                print(f"  Capital.com: {type(e).__name__}: {e}", flush=True)
         save_state(st)
         first = False
         if a.once:

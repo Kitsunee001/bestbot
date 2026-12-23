@@ -261,6 +261,7 @@ class Follower:
             self.day = self.now().date()
         failed = []                                     # told at the end: one market's problem never holds up another's exit
         try:
+            self.ex.recheck_doubles()
             self.ex.unsettled()                         # now, not at the next order: it may be open without its stop
             self.close_overdue()
         except Exception as e:
