@@ -271,6 +271,12 @@ def test_new_risk_waits_until_the_halt_was_read_but_exits_do_not(tmp_path):
     assert broker.closed == ["D1"]
 
 
+def test_the_days_loss_counts_from_the_first_look_not_the_first_order(tmp_path):
+    f, broker, _ = follower(tmp_path, [])
+    f.step()                                                        # no order yet: only a look
+    assert (tmp_path / "home" / "capital" / "day.json").exists()
+
+
 def test_a_damaged_list_of_handled_orders_does_not_stop_the_app(tmp_path):
     (tmp_path / "home").mkdir()
     (tmp_path / "home" / "done.json").write_text('["us100 2026-')
