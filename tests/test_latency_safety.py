@@ -293,8 +293,8 @@ def test_the_phone_stays_under_githubs_hourly_limit():
         while t < end:
             t, n = t + timedelta(seconds=F.interval(t)), n + 1
         assert n <= 55, hour
-    for m in (0, 1, 30, 31, 6, 7, 36, 37):                          # quick when an order can appear
-        assert F.interval(datetime(2026, 12, 16, 15, m, tzinfo=timezone.utc)) == 20
+    for m, s in ((0, 6), (30, 6), (1, 15), (31, 15), (6, 40), (37, 40)):        # quick when an order can appear
+        assert F.interval(datetime(2026, 12, 16, 15, m, tzinfo=timezone.utc)) == s
 
 
 def test_every_order_row_names_its_signal(tmp_path):

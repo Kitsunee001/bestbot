@@ -9,7 +9,7 @@ automatically" notification shows it is on).
   would place to `state/trades.json` (`bestbot_core/intents.py`).
 - **Your PC** (BestBot.exe, option 2, with `"auto_trade": true`) computes the same decisions itself. It trades first,
   about a minute after each check.
-- **The phone** reads `state/trades.json` every 20 seconds in the minutes when a US Tech 100 order can appear, and every
+- **The phone** reads `state/trades.json` every 6 to 40 seconds (6 in the first minute after a check, since 1.7) in the minutes when a US Tech 100 order can appear, and every
   5 minutes otherwise (GitHub allows 60 requests an hour). Before an entry or a bitcoin
   order, it asks Capital.com whether that market was traded since the signal: by your PC, by you, or by a stop-loss or
   take-profit. If it was, the phone does nothing, so nothing is placed twice. If your PC is off, the phone places the
@@ -24,7 +24,7 @@ automatically" notification shows it is on).
   says why: too old (with the error that kept it from trading in time, if any), already traded since the signal, or
   refused by a limit. A bitcoin decision is told once, not each time the hosted bot publishes it again.
 
-- **What it does when something breaks (1.6):**
+- **What it does when something breaks (1.6 and later):**
   - An order without an answer blocks new orders until the phone has read from your account whether it was placed. It is
     never sent twice.
   - A US Tech 100 trade the phone opened is closed at 15:50 New York even if GitHub is down. Your own positions stay.

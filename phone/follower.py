@@ -1,7 +1,7 @@
 """BestBot on your phone (2026-12-15; the user: "they place trades automatically and send me the notification on my
 phone"). It runs inside the Android app (android/) and, for the tests, on the PC.
 
-Every 20 seconds around the trading times (every 5 minutes otherwise) it:
+Every 6 to 40 seconds around the trading times (every 5 minutes otherwise) it:
   1. reads state/trades.json from the public GitHub repository: the orders the hosted bot, which runs 24/7, decided
      (bestbot_core/intents.py);
   2. takes each market's newest order it hasn't handled yet. US Tech 100 entries more than 20 minutes old are skipped
@@ -42,8 +42,9 @@ LIMITS = {"max_order_usd": 35.0, "max_total_usd": 65.0, "daily_loss_stop": 5.0, 
           "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0, "btc_stress_drop_pct": 39.0,
           "max_btc_stress_loss_usd": 10.0}
 ERROR_ALERT = timedelta(minutes=30)        # a problem lasting this long is sent to the phone, once
-FAST = {0, 1, 5, 6, 7, 8}                  # minutes of each half hour when a US Tech 100 order can appear: the check on
-                                           # time (bestbot_core/on_time.py), and GitHub's :05 / :35 run
+FAST = {0: 6, 1: 15, 5: 40, 6: 40, 7: 40, 8: 40}   # seconds between looks in the minutes of each half hour when a US Tech
+                                           # 100 order can appear: the check on time (bestbot_core/on_time.py), where
+                                           # each second counts, and GitHub's :05 / :35 run, 6 minutes late already
 
 
 class StillOpen(CC.CapitalError):
@@ -51,14 +52,14 @@ class StillOpen(CC.CapitalError):
 
 
 def interval(now: datetime) -> int:
-    """Seconds to the next look: 20 when a US Tech 100 order can appear, else 300. GitHub allows 60 requests an hour
+    """Seconds to the next look: few when a US Tech 100 order can appear (FAST), else 300. GitHub allows 60 requests an hour
     without a login; looking every 20 seconds all session used them up in 20 minutes, and the phone then read a copy
     up to 5 minutes old (2026-12-23)."""
     t = now.hour * 60 + now.minute
     if now.weekday() < 5 and 13 * 60 + 55 <= t <= 21 * 60:
         m = t % 30
         if m in FAST:
-            return 20
+            return FAST[m]
         nxt = min((x - m) % 30 for x in FAST)               # be there when the next fast minute starts
         return min(300, nxt * 60 - now.second)
     return 300
@@ -266,7 +267,9 @@ class Follower:
             now, pause = self.now(), None
             try:
                 self.step()
-                self.status(f"Last look {now:%H:%M:%S} UTC: all fine.")
+                seen = getattr(self.api, "server_time", None)       # its last answer: usually today's first look
+                self.status(f"Last look {now:%H:%M:%S} UTC: all fine."
+                            + (f" Capital.com last answered {seen:%d %b %H:%M} UTC." if seen else ""))
                 if self.failure_sent:
                     self.notify("BestBot is working again", "It can reach GitHub and Capital.com again.")
                 self.failing_since, self.failure_sent = None, False
