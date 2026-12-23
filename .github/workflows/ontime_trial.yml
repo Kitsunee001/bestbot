@@ -43,3 +43,4 @@ jobs:
           git checkout origin/main -- state logs data/raw/forward
           cp -r . /tmp/late
           python tools/ontime_trial.py /tmp/late
+# rerun 2026-12-23 17:35: the clock check took a slow answer for a wrong clock

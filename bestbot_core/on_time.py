@@ -75,15 +75,22 @@ def settled(feed, day, k, now=utc_now, sleep=time.sleep) -> dict | None:
     return None
 
 
-def clock_skew_s() -> float | None:
-    """This machine's clock against GitHub's, in seconds (GitHub's has whole seconds), or None if it can't be read."""
+def clock_skew_s(head=None) -> float | None:
+    """How far this machine's clock is surely off GitHub's, in seconds, or None if it can't be read. The answer's time was
+    set between the request and its arrival, and has whole seconds, so only what falls outside that window counts. The
+    first version took a slow answer for a wrong clock: +4.3 s on GitHub's own machines, twice (trial of 2026-12-23)."""
     import requests
     from bot.capital_com import http_date
+    a = datetime.now(timezone.utc)
     try:
-        server = http_date(requests.head("https://api.github.com", timeout=5))
-        return (datetime.now(timezone.utc) - server).total_seconds() if server else None
+        server = http_date((head or requests.head)("https://api.github.com", timeout=5))
     except requests.RequestException:
         return None
+    b = datetime.now(timezone.utc)
+    if server is None:
+        return None
+    ahead, behind = (a - server).total_seconds() - 1, (b - server).total_seconds()
+    return ahead if ahead > 0 else behind if behind < 0 else 0.0
 
 
 def prepare(A, feed=None, now=utc_now, sleep=time.sleep, skew=clock_skew_s) -> bool:

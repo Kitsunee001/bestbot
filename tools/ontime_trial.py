@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import requests
@@ -30,6 +31,14 @@ def decide(folder: Path, ontime: bool) -> tuple[list[str], dict | None]:
     rows = [json.loads(x) for x in log.read_text().splitlines()[before:]] if log.exists() else []
     us = [x for x in rows if x["market"] == "us100"]
     return (r.stdout + r.stderr).splitlines()[-12:], us[-1] if us else None
+
+
+def clock() -> list[float]:
+    """This machine's clock minus GitHub's, at the request and at the answer (GitHub's time has whole seconds)."""
+    a = now()
+    r = requests.head("https://api.github.com", timeout=10)
+    server = parsedate_to_datetime(r.headers["Date"])
+    return [round((a - server).total_seconds(), 2), round((now() - server).total_seconds(), 2)]
 
 
 def published(check: str) -> float | None:
@@ -55,7 +64,7 @@ def main() -> None:
     for due in dues:
         check, t0 = f"{due:%Y-%m-%d %H:%M}", due.timestamp()
         time.sleep(max(0.0, t0 - 240 - time.time()))
-        row = {"check_utc": check, "started_s": round(time.time() - t0, 1)}
+        row = {"check_utc": check, "started_s": round(time.time() - t0, 1), "clock": [clock() for _ in range(3)]}
         try:
             text, early = decide(HERE, True)
             row.update(decided_and_saved_s=round(time.time() - t0, 1), output=text)

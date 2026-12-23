@@ -1,6 +1,7 @@
 """The on-time check (bestbot_core/on_time.py) and the shadow simulator (bestbot_core/shadow.py): never a decision on a
 bar that is still forming, and the same decision as the :05 run. A saved session is served minute by minute."""
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -141,3 +142,23 @@ def test_replay_fills_later_at_the_later_price():
     a, b = df[df.delay_s == 0].reset_index(), df[df.delay_s == 60].reset_index()
     i, k = list(PANEL.dates).index(pd.Timestamp(b.day[0])), [P.check_time(x) for x in P.CHECKS].index(b.check[0])
     assert len(a) == len(b) > 3 and b.entry[0] == PANEL.O[i, P.CHECKS[k] + 2]
+
+
+@pytest.mark.parametrize("off,takes,want", [(0, 4.5, 0), (6, 0.1, 6), (-6, 0.1, -6), (1, 0.1, 0)])
+def test_a_slow_answer_is_not_a_wrong_clock(monkeypatch, off, takes, want):
+    """off: this machine's clock ahead of GitHub's; takes: seconds until the answer arrives."""
+    from email.utils import format_datetime
+    from types import SimpleNamespace
+    true = [datetime(2026, 12, 23, 17, 26, 0, 300000, tzinfo=timezone.utc)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return true[0] + timedelta(seconds=off)
+
+    def head(url, timeout):
+        r = SimpleNamespace(headers={"Date": format_datetime(true[0].replace(microsecond=0), usegmt=True)})
+        true[0] += timedelta(seconds=takes)
+        return r
+    monkeypatch.setattr(T, "datetime", Clock)
+    assert abs(T.clock_skew_s(head) - want) <= 1.0
