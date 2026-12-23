@@ -211,12 +211,11 @@ def reference() -> dict:
     from bestbot_core import engines as EN
     from bestbot_core.backtest import FIRST, LAST, SPLIT
     from bot import crypto_trend_paper as CT
-    from qtr import intraday as I
     cfg = json.loads((ROOT / "config" / "bot.json").read_text())
     from bestbot_core import brackets, live
     prof = live.settings()                          # the configured profile, with btc_leverage if set
     target_r = float(cfg.get("us100_target_r", 3.0))
-    d, _ = I.quality_filter(I.load_histdata("NSXUSD"))
+    d = EN.us_panel()
     inp = EN.us_inputs(d)
     live_rule = {"gap_min": brackets.GAP_MIN if prof.get("us100_gap_filter") else None,
                  "last_bar": 359 if prof.get("us100_exit_time") == "15:30" else None}    # as the alerts trade it

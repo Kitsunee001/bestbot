@@ -98,3 +98,13 @@ def test_the_trade_list_and_the_engine_agree_on_the_1530_exit():
     a = [t["ret"] for t in PF.us_bracket_details(d, inp, 3.0, gap_min=0.001, last_bar=359)]
     b = [x for t in EN.us_bracket_trades(d, inp, 3.0, gap_min=0.001, last_bar=359) for x in t]
     assert len(a) > 50 and np.allclose(a, b, atol=1e-12)
+
+
+def test_the_morning_after_a_half_day_uses_the_half_days_close():
+    """The panel has no early closes; the live feed has. 2 January is missing here, as a half day would be."""
+    d = panel(3)
+    d.dates = pd.DatetimeIndex(["2024-01-01", "2024-01-03", "2024-01-04"])
+    qqq = pd.Series([400.0, 408.0, 410.0, 411.0], index=pd.date_range("2024-01-01", periods=4))
+    old = d.prev_close.copy()
+    new, n = EN.true_prev(d, d, qqq)
+    assert n == 1 and new[1] == pytest.approx(old[1] * 408 / 400) and new[2] == old[2]

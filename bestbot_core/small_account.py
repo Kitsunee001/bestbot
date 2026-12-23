@@ -48,7 +48,6 @@ sys.path.insert(0, str(ROOT))
 
 from bestbot_core import engines as EN
 from bot import crypto_trend_paper as CT
-from qtr import intraday as I
 
 CASH = 20.0
 LOT_US, LOT_BTC = 0.001, 0.0001
@@ -63,7 +62,7 @@ REPORT = ROOT / "SMALL_ACCOUNT.md"
 
 
 def inputs():
-    d, _ = I.quality_filter(I.load_histdata("NSXUSD"))
+    d = EN.us_panel()
     inp = EN.us_inputs(d)
     trades = {stop: dict(zip(pd.DatetimeIndex(d.dates), EN.us_trades(d, inp, stop or None)))
               for stop in (0.0, 1.0)}

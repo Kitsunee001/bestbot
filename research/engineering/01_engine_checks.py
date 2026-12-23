@@ -59,24 +59,6 @@ def clock(d):
     return out
 
 
-def true_prev(d, qqq):
-    """Previous close carried to the last exchange session before each day by QQQ's own move."""
-    q = qqq[qqq > 0].dropna()
-    pc, n = np.array(d.prev_close, float), 0
-    dates = pd.DatetimeIndex(d.dates)
-    raw = I.load_histdata("NSXUSD")
-    before = pd.Series(pd.DatetimeIndex(raw.dates)[:-1], index=pd.DatetimeIndex(raw.dates)[1:])   # the panel's previous session
-    for i, day in enumerate(dates):
-        if day not in before.index or not np.isfinite(pc[i]):
-            continue
-        j = q.index.searchsorted(day) - 1
-        if j < 0 or before[day] not in q.index or q.index[j] == before[day]:
-            continue
-        pc[i] *= q.iloc[j] / q[before[day]]
-        n += 1
-    return pc, n
-
-
 def main():
     raw = I.load_histdata("NSXUSD")
     d, q = I.quality_filter(raw)
@@ -91,7 +73,7 @@ def main():
     if f.exists():
         y = pd.read_csv(f, index_col=0, parse_dates=True)
         qqq = y["raw_close"] if "raw_close" in y else y["close"]
-        pc, n = true_prev(d, qqq)
+        pc, n = EN.true_prev(d, raw, qqq)
         d3 = copy(d, prev_close=pc)
         res, r = result(d3)
         out["A3"] = {"mornings_changed": n, "days_with_another_result": int((abs(r - r0) > 1e-12).sum()), **res}

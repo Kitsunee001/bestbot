@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from bot import crypto_trend_paper as CT
+from qtr import intraday as I
 
 ROOT = Path(__file__).resolve().parents[1]
 STOPS_FILE = ROOT / "research" / "stops" / "01_stops_targets.py"
@@ -49,6 +50,37 @@ def research_stops():
 
 
 # =============================================================================== US Tech 100
+def true_prev(d, raw, qqq):
+    """(previous closes, how many changed). The panel leaves out early closes, so the close before the next morning is
+    a session older than the one the live feed sees. QQQ's own move carries the panel's close to the right session
+    (2026-12-23: 67 mornings, 15 days with another result). raw: the panel before its quality filter."""
+    q = qqq[qqq > 0].dropna()
+    pc, n = np.array(d.prev_close, float), 0
+    before = pd.Series(pd.DatetimeIndex(raw.dates)[:-1], index=pd.DatetimeIndex(raw.dates)[1:])   # the panel's previous session
+    for i, day in enumerate(pd.DatetimeIndex(d.dates)):
+        if day not in before.index or not np.isfinite(pc[i]):
+            continue
+        j = q.index.searchsorted(day) - 1
+        if j < 0 or before[day] not in q.index or q.index[j] == before[day]:
+            continue
+        pc[i] *= q.iloc[j] / q[before[day]]
+        n += 1
+    return pc, n
+
+
+def us_panel():
+    """The US Tech 100 minute sessions every backtest uses, with the previous close the live feed would have seen."""
+    raw = I.load_histdata("NSXUSD")
+    d, _ = I.quality_filter(raw)
+    f = ROOT / "data" / "raw" / "yahoo_QQQ.csv"
+    if not f.exists():
+        print("data/raw/yahoo_QQQ.csv is missing: mornings after half days keep a previous close that is a session old.")
+        return d
+    y = pd.read_csv(f, index_col=0, parse_dates=True)
+    d.prev_close = true_prev(d, raw, y["raw_close"] if "raw_close" in y else y["close"])[0]
+    return d
+
+
 def us_inputs(d, lookback: int = 14):
     return research_stops().a_inputs(d, lookback)
 

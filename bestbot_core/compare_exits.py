@@ -26,12 +26,11 @@ from bestbot_core import engines as EN
 from bestbot_core import portfolio as PF
 from bestbot_core.backtest import FIRST, LAST, SPLIT
 from bot import crypto_trend_paper as CT
-from qtr import intraday as I
 
 
 def main():
     profiles = json.loads((ROOT / "config" / "profiles.json").read_text())["profiles"]
-    d, _ = I.quality_filter(I.load_histdata("NSXUSD"))
+    d = EN.us_panel()
     inp = EN.us_inputs(d)
     df, _ = EN.btc_inputs(CT.fetch_forward("BTC-USD", refresh=False)[0])
     out = {}
