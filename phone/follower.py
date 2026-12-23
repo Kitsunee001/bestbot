@@ -157,7 +157,7 @@ class Follower:
         acts = self.api.request("GET", "/api/v1/history/activity", params={
             "from": start.strftime(fmt), "to": (now + timedelta(minutes=1)).strftime(fmt),
             "filter": f"epic=={epic}"}).get("activities", [])
-        return any(a.get("type") == "POSITION" and a.get("status") != "REJECTED" for a in acts)
+        return any(a.get("type") == "POSITION" and a.get("status") != "REJECTED" and a.get("epic", epic) == epic for a in acts)
 
     def handle(self, it: dict, news: bool) -> None:
         market, target = it["market"], float(it["target"])

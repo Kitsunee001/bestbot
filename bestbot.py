@@ -10,6 +10,7 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   capital    Capital.com connection status (reads only, never orders). --ready checks everything an order needs, also
              without orders; --test-order us100 opens the smallest position after your YES, measures it and closes it.
              --live-config uses the separate real-money settings (config/live_execution.json, off): LIVE_EXECUTION.md
+  demo-test  the whole order path on a Capital.com DEMO account: asks for its API details, saves none of them
   background run the live signals in the background on this PC (alerts only; survives closing the window)
   status     is the background copy running? Its latest log lines
   stop       stop the background copy cleanly
@@ -207,6 +208,9 @@ def run(cmd: str, args: list[str]) -> int:
             cmd_settings(args)
         elif cmd == "capital":
             importlib.import_module("bot.capital_com").main(live_flag(args or ["--status"]))
+        elif cmd == "demo-test":
+            from bot import live_ready
+            return 0 if live_ready.demo_main() else 1
         elif cmd == "background":
             cmd_background(args)
         elif cmd == "status":
@@ -296,7 +300,7 @@ def menu() -> int:
             return 0
 
 
-COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
+COMMANDS = {"demo-test", "alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
             "replay", "performance", "leverage", "mix", "all", "flat1530", "risk", "halt-reset"}
 
 

@@ -719,6 +719,8 @@ class Executor:
         if (same_side or (want == 0 and net == 0)) and \
                 abs(abs(want) - abs(net)) * unit_usd < float(self.cfg["rebalance_min_usd"]):
             return []
+        if same_side and abs(round_size(abs(want), rules) - abs(net)) < 1e-9:
+            return []       # already held: with a $0 band the same order again closed the deal and opened it anew (2026-12-23)
         room_units = max(float(self.cfg["max_total_usd"]) - self._other_usd(epic), 0.0) / unit_usd
         if same_side and abs(want) > abs(net):
             steps = [("OPEN", "BUY" if want > 0 else "SELL",

@@ -206,6 +206,126 @@ def main(cfg: dict, live_flag: bool, key: str | None = None) -> bool:
     return True
 
 
+# =============================================================================== the whole order path, demo account only
+def demo_session(make, cfg: dict, plan: dict, folder, wait=time.sleep) -> list[dict]:
+    """Every step of an order's life against Capital.com's demo server. make() gives a new connection, as after a
+    restart. Each row: {"step", "ok": True / False / None (not possible now), "saw"}. Closes what it opened."""
+    api, rows, opened = make(), [], []
+    if api.env_name != "demo":
+        raise SystemExit("This test runs on the demo account only.")
+    cfg = {**cfg, "mode": "demo", "auto_trade": True, "auto_exit": True, "rebalance_min_usd": 0.0}
+    new = lambda a: Recorder(a, cfg, state_dir=folder / "state", order_log=folder / "orders.jsonl",
+                             alert=lambda t, b: print(f"    [message] {t}: {b}"))
+    note = lambda step, ok, saw: (rows.append({"step": step, "ok": ok, "saw": saw}),
+                                  print(f"  {'OK  ' if ok else '--  ' if ok is None else 'FAIL'} {step}: {saw}"))
+    lines = check(api, cfg, plan, folder / "state")
+    for level, text in lines:
+        print(f"  {level:4s} {text}")
+    login = lines[0][0] == "OK"
+    note("login", login, lines[0][1])
+    if not login:
+        return rows
+    note("readiness", not any(x[0] == "STOP" for x in lines), "; ".join(t for x, t in lines if x == "STOP") or "no STOP")
+    ex = new(api)
+
+    def small(ex, key):
+        epic = cfg["epics"][key]
+        rules, price = ex.rules(epic)
+        frac = STOP_FRAC[key]
+        got = ex.target("Demo test", epic, value(rules.get("minDealSize")), price, rules, "demo test", stop_frac=frac,
+                        profit_frac=3 * frac if frac else None)
+        opened.extend((epic, x["position_id"]) for x in got if x.get("position_id"))
+        return got
+
+    def close(ex, epic, deal):
+        done = ex.close_deal("Demo test", epic, deal, "demo test")
+        return done and all(d[0] != deal for d in ex.holdings(epic)[1])
+
+    try:
+        for key in ("us100", "bitcoin"):
+            epic = cfg["epics"][key]
+            try:
+                if ex.holdings(epic)[1]:
+                    note(f"{epic} order", None, "a position is already open; not mixed with the test")
+                    continue
+                rules, price = ex.rules(epic)
+            except CC.CapitalError as e:
+                note(f"{epic} order", None, str(e))
+                continue
+            ex._send("Demo test", epic, "OPEN", "BUY", value(rules.get("minDealSize")) / 1000, None, 1.0, price,
+                     time.time(), "demo test: far too small on purpose")
+            state = ex.sent[-1]["state"]
+            note(f"{epic} impossible order is not called a trade", state in ("refused", "rejected"),
+                 f"{state}: {ex.sent[-1].get('error') or ex.sent[-1].get('reject_reason')}")
+            got = small(ex, key)
+            if not got:
+                note(f"{epic} order", False, "no order went out; the lines above say why")
+                continue
+            o = got[0]
+            note(f"{epic} order", o["state"] == "filled", f"{CC.outcome(o)}, {o['latency_ms']} ms, "
+                 f"{o.get('slippage_bp')} bp against the price just before")
+            if key == "us100":
+                note(f"{epic} stop-loss and take-profit rest at Capital.com", (o.get("stop_check"), o.get("tp_check")) ==
+                     ("ok", "ok"), f"stop {o.get('stop_check')} at {o.get('stopLevel')}, take-profit {o.get('tp_check')} at "
+                     f"{o.get('profitLevel')}")
+            small(ex, key)
+            n = len(ex.holdings(epic)[1])
+            note(f"{epic} same order again opens nothing", n == 1, f"{n} position(s)")
+            ex = new(make())                                # the app was closed and started again: a new login
+            held = [d[0] for d in ex.holdings(epic)[1]]
+            note(f"{epic} position found after a restart", held == [o["position_id"]], f"{held}")
+            ok = close(ex, epic, o["position_id"])
+            c = ex.sent[-1] if ex.sent else {}
+            note(f"{epic} close", ok and c.get("state") == "filled", f"{CC.outcome(c) if c.get('level') else c.get('state')}, {c.get('latency_ms')} ms")
+        epic = cfg["epics"]["us100"]
+        if any(x["step"] == f"{epic} close" and x["ok"] for x in rows):
+            real = ex.api.confirm
+            ex.api.confirm = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("answer lost on purpose"))
+            small(ex, "us100")
+            ex.api.confirm = real
+            blocked = ex._check()
+            wait(CC.SETTLE_UNKNOWN_S + 2)
+            ex.on_settled = lambda e, deal: opened.append((e, deal))
+            settled = ex._check() is None
+            held = ex.holdings(epic)[1]
+            note("a lost answer blocks, then is looked up, and isn't sent twice", bool(blocked) and settled and
+                 len(held) == 1, f"blocked: {bool(blocked)}, settled: {settled}, positions: {len(held)}")
+    finally:
+        left = 0
+        for epic, deal in dict.fromkeys(opened):
+            try:
+                left += not close(ex, epic, deal)
+            except Exception as e:
+                left += 1
+                print(f"  {epic} {deal}: {type(e).__name__}: {e}")
+        note("nothing of the test is left open", not left, f"{left} left" + (": close it in the Capital.com app" if left else ""))
+    return rows
+
+
+def demo_main() -> bool:
+    """Asks for the demo account's API details (kept in memory only), then runs the test and saves its report."""
+    import json
+    from getpass import getpass
+    from bestbot_core import live
+    print("Capital.com DEMO account test. It uses practice money only and never the real account.\n"
+          "It sends about 8 of the smallest orders and closes them again. It takes about 2 minutes.\n"
+          "Paste the details of an API key made while the DEMO account is selected. The key and the password stay hidden\n"
+          "and nothing is saved.\n")
+    env = {"CAPITAL_API_KEY": getpass("  API key: "), "CAPITAL_IDENTIFIER": input("  Capital.com email: "),
+           "CAPITAL_API_PASSWORD": getpass("  The API key's password: ")}
+    if input("  Type YES to start: ").strip().upper() != "YES":
+        print("  Nothing was sent.")
+        return False
+    now = datetime.now(timezone.utc)
+    folder = CC.ROOT / "logs" / "demo_test" / f"{now:%Y%m%d_%H%M%S}"
+    folder.mkdir(parents=True)
+    rows = demo_session(lambda: CC.CapitalCom("demo", env=env), CC.load_config(CC.LIVE_CONFIG), live.settings(), folder)
+    (folder / "report.json").write_text(json.dumps({"utc": now.isoformat(), "server": "demo", "steps": rows}, indent=1))
+    bad = [x["step"] for x in rows if x["ok"] is False]
+    print(f"\n  {'All steps passed.' if not bad else 'Failed: ' + '; '.join(bad)}\n  Report: {folder}")
+    return not bad
+
+
 class Recorder(CC.Executor):
     """The normal Executor, which also keeps its order rows for the test's report."""
 
