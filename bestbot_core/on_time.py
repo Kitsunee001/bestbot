@@ -75,15 +75,16 @@ def settled(feed, day, k, now=utc_now, sleep=time.sleep) -> dict | None:
     return None
 
 
-def clock_skew_s(head=None) -> float | None:
+def clock_skew_s(get=None) -> float | None:
     """How far this machine's clock is surely off GitHub's, in seconds, or None if it can't be read. The answer's time was
     set between the request and its arrival, and has whole seconds, so only what falls outside that window counts. The
-    first version took a slow answer for a wrong clock: +4.3 s on GitHub's own machines, twice (trial of 2026-12-23)."""
+    first version took a slow answer for a wrong clock: +4.3 s on GitHub's own machines, twice. The second asked for an
+    address GitHub answers from a copy up to 35 s old, and refused two checks of six (trial of 2026-12-23)."""
     import requests
     from bot.capital_com import http_date
     a = datetime.now(timezone.utc)
     try:
-        server = http_date((head or requests.head)("https://api.github.com", timeout=5))
+        server = http_date((get or requests.get)("https://api.github.com/rate_limit", timeout=5))     # never a cached copy
     except requests.RequestException:
         return None
     b = datetime.now(timezone.utc)

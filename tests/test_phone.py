@@ -47,6 +47,8 @@ class GitHub:
         self.intents, self.halt, self.limited, self.calls = intents, halt, limited, []
 
     def get(self, url, headers=None, timeout=None):
+        self.asked = url
+        url = url.split("?")[0]
         self.calls.append(url)
         if url == F.HALT:
             return Reply(200 if self.halt else 404, '{"since": "2026-12-16", "reason": "test"}')
@@ -96,6 +98,9 @@ def test_a_fresh_entry_is_placed_once_with_its_stop_and_take_profit(tmp_path):
     assert sent[-1][0] == "BestBot bought 0.001 US100 (demo, not real money)"
     f.step()                                                             # the same order again: nothing
     assert len(broker.opened) == 1 and f.http.calls.count(F.FEED) == 2
+    first = f.http.asked
+    f.feed()
+    assert first != f.http.asked                            # a repeated address is answered from GitHub's old copy
 
 
 def test_nothing_twice_when_the_pc_or_you_already_traded(tmp_path):

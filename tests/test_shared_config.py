@@ -20,7 +20,7 @@ def feed(f, **change):
     get = f.http.get
     f.http.get = lambda url, headers=None, timeout=None: (
         SimpleNamespace(status_code=200, headers={}, text=json.dumps({"config": new, "intents": f.http.intents}),
-                        raise_for_status=lambda: None) if url == F.FEED else get(url, headers, timeout))
+                        raise_for_status=lambda: None) if url.startswith(F.FEED) else get(url, headers, timeout))
     return new
 
 

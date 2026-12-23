@@ -117,7 +117,8 @@ class Follower:
 
     # -- what the hosted bot decided
     def feed(self) -> list[dict]:
-        r = self.http.get(FEED, headers={**HEADERS, **({"If-None-Match": self.etag} if self.etag else {})}, timeout=20)
+        # a new address each time: without a login GitHub answers a known one from a copy, seen 35 s old (2026-12-23)
+        r = self.http.get(f"{FEED}?t={time.time_ns()}", headers={**HEADERS, **({"If-None-Match": self.etag} if self.etag else {})}, timeout=20)
         server = CC.http_date(r)
         if server:
             off = server - self.clock()
