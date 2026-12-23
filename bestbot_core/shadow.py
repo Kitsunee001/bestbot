@@ -144,25 +144,31 @@ class Shadow:
                                       ([TODAY_S] if row["entry"] else []), info["price"], row["entry"] or None)
             again = read_bar(self.feed, day, k)
             row["revised"] = again is not None and again != s["bar"]
+            if row["revised"]:                              # how far, and would the rule have seen another side?
+                side = lambda c: int(c > info["upper"]) - int(c < info["lower"])
+                row["revised_bp"] = round((again[3] / s["bar"][3] - 1) * 1e4, 2)
+                row["revision_changes_side"] = side(again[3]) != side(s["bar"][3])
         return self.write(row)
 
     def watch(self, due, start: float, moments: list[float], ref: float, side) -> dict:
         """The last trade price at each design's moment, and the path up to then. drift_bp: how far the price moved
         from the decision price; for a signal, positive = worse for the trade."""
         path, names = [], [*DESIGNS, "today's schedule"]
-        for m in sorted({*moments, self.watch_s}):          # one read per moment: Yahoo refuses frequent readers
+        for m in sorted({*moments, 9.0, 30.0, self.watch_s}):          # one read per moment: Yahoo refuses frequent readers
             while self.after(due) < m:
                 self.sleep(min(1.0, m - self.after(due) + 0.01))
             try:
                 if self.chart is not None:
-                    self.chart.download(SYMBOL, period="1d")
+                    df = self.chart.download(SYMBOL, period="1d")
                     ts, px = self.chart.last_price
-                    path.append((self.after(due), px, ts))
+                    bar = due - pd.Timedelta(minutes=1)     # the decided minute as it reads now: is it final?
+                    done = df is not None and bar in df.index
+                    path.append((self.after(due), px, ts, float(df.at[bar, "Close"]) if done else None))
             except Exception:                               # a missing price is a gap in the path, not an error
                 pass
         out = {"path": path}
         for name, m in zip(names, moments):
-            t, px = next(((t, p) for t, p, _ in path if m <= t < m + 10), (None, None))
+            t, px = next(((t, p) for t, p, *_ in path if m <= t < m + 10), (None, None))
             out[name] = {"at_s": round(m, 1), "read_s": t, "price": px,
                          "drift_bp": None if px is None else round((px / ref - 1) * 1e4 * (side or 1), 2)}
         return out
@@ -257,7 +263,9 @@ def report(rows: list[dict]) -> str:
     for d in (*DESIGNS, "today's schedule"):
         line(d, [abs(f["drift_bp"]) for r in timed for f in [r.get("fills", {}).get(d) or {}]
                  if f.get("drift_bp") is not None])
-    lines.append(f"bars revised after the decision: {sum(bool(r.get('revised')) for r in timed)} of {len(timed)}; "
+    lines.append(f"bars revised after the decision: {sum(bool(r.get('revised')) for r in timed)} of {len(timed)} "
+                 f"(largest {max([abs(r.get('revised_bp') or 0.0) for r in timed], default=0.0):.1f} bp, "
+                 f"{sum(bool(r.get('revision_changes_side')) for r in timed)} would change the side); "
                  f"entries: {sum(bool(r.get('entry')) for r in rows)}")
     return "\n".join(lines)
 
