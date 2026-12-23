@@ -20,7 +20,7 @@ class Fake:
     def __init__(self, equity=25.0):
         self.equity, self.positions, self.confirms, self.activity = equity, {}, {}, []
         self.faults, self.logins, self.token, self.calls, self.n = [], 0, None, [], 0
-        self.reject, self.closed_markets, self.halve, self.halve_close, self.late = set(), set(), False, False, 0
+        self.reject, self.closed_markets, self.halve, self.halve_close, self.late, self.issued = set(), set(), False, False, 0, set()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -49,8 +49,8 @@ class Fake:
                 self.send_header("Date", formatdate(usegmt=True))
                 self.send_header("Content-Length", str(len(raw)))
                 if path.endswith("/session") and code == 200:
-                    self.send_header("CST", fake.token)
-                    self.send_header("X-SECURITY-TOKEN", fake.token)
+                    self.send_header("CST", out["token"])
+                    self.send_header("X-SECURITY-TOKEN", out["token"])
                 self.end_headers()
                 self.wfile.write(raw)
             do_GET = do_POST = do_DELETE = work
@@ -106,9 +106,11 @@ class Fake:
     def answer(self, method, path, body, headers):
         path = path.removeprefix("/api/v1")
         if path == "/session":
+            old = self.issued if self.token else set()              # two devices can be logged in; token = None ends both
             self.logins, self.token = self.logins + 1, f"t{self.logins + 1}"
-            return 200, {}
-        if headers.get("CST") != self.token:
+            self.issued = old | {self.token}
+            return 200, {"token": self.token}
+        if not self.token or headers.get("CST") not in self.issued:
             return 401, {"errorCode": "error.invalid.session.token"}
         listed = lambda d: {"position": self.positions[d]["position"], "market": {
             "epic": self.positions[d]["epic"], "lotSize": 1, **dict(zip(("bid", "offer"), PRICES[self.positions[d]["epic"]]))}}
