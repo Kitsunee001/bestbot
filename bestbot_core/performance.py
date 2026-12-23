@@ -93,19 +93,22 @@ def curve_drawdown(amounts) -> float:
 
 def compounded_drawdown(r: pd.Series) -> float:
     eq = (1 + r).cumprod()
-    return float((eq / eq.cummax() - 1).min()) if len(eq) else 0.0
+    return float((eq / eq.cummax().clip(lower=1.0) - 1).min()) if len(eq) else 0.0
 
 
 # =============================================================================== model trades (backtest engines)
-def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0, gap_min: float | None = None) -> list[dict]:
+def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0, gap_min: float | None = None,
+                       last_bar: int | None = None) -> list[dict]:
     """Every US Tech 100 bracket trade at 1x, with its exit and its result in R. These are the same steps as
     bestbot_core.engines.us_bracket_trades (tests/test_performance.py checks the sums to 1e-12). gap_min: the live
-    opening-gap filter (2026-12-09: the alerts use it since BESTBOT+, so the model column must too)."""
+    opening-gap filter (2026-12-09: the alerts use it since BESTBOT+, so the model column must
+    too). last_bar: as in the engine (359 = out at 15:30)."""
     from bestbot_core import engines as EN
     cost, slip = EN.US_COST, EN.US_SLIP
     sigma, tw, top, bot = inp
     n = d.C.shape[1]
-    checks = list(range(29, n - 30, 30))
+    end = n - 1 if last_bar is None else last_bar
+    checks = [k for k in range(29, n - 30, 30) if k + 1 < end]
     out = []
     for i in range(len(d)):
         if np.isnan(sigma[i]).any():
@@ -153,8 +156,8 @@ def us_bracket_details(d, inp, target_r: float = 3.0, stop_k: float = 1.0, gap_m
                     tgt = entry * (1 + pos * target_r * dist)
             last = k + 1
         if pos != 0:
-            hit = scan(last, n - 1)
-            record(*(hit if hit is not None else (C[-1], "close")))
+            hit = scan(last, end)
+            record(*(hit if hit is not None else (C[end], "close")))
     return out
 
 
@@ -210,19 +213,21 @@ def reference() -> dict:
     from bot import crypto_trend_paper as CT
     from qtr import intraday as I
     cfg = json.loads((ROOT / "config" / "bot.json").read_text())
-    from bestbot_core import live
+    from bestbot_core import brackets, live
     prof = live.settings()                          # the configured profile, with btc_leverage if set
     target_r = float(cfg.get("us100_target_r", 3.0))
     d, _ = I.quality_filter(I.load_histdata("NSXUSD"))
     inp = EN.us_inputs(d)
-    us = [t for t in us_bracket_details(d, inp, target_r) if pd.Timestamp(FIRST) <= t["date"] <= pd.Timestamp(LAST)]
+    live_rule = {"gap_min": brackets.GAP_MIN if prof.get("us100_gap_filter") else None,
+                 "last_bar": 359 if prof.get("us100_exit_time") == "15:30" else None}    # as the alerts trade it
+    us = [t for t in us_bracket_details(d, inp, target_r, **live_rule) if pd.Timestamp(FIRST) <= t["date"] <= pd.Timestamp(LAST)]
     oos = [t for t in us if t["date"] >= pd.Timestamp(SPLIT["out_of_sample"][0])]
     df, _ = EN.btc_inputs(CT.fetch_forward("BTC-USD", refresh=False)[0])
     eps, _open = btc_episodes(df)
     eps = [e for e in eps if pd.Timestamp(FIRST) <= e["start"] <= pd.Timestamp(LAST)]
     eps_oos = [e for e in eps if e["start"] >= pd.Timestamp(SPLIT["out_of_sample"][0])]
     lev_us, lev_btc = prof.get("lev_us") or 1, prof.get("lev_btc") or 1
-    r_us = EN.us_daily(d, inp, lev_us, 1.0, target_r).loc[FIRST:LAST]
+    r_us = EN.us_daily(d, inp, lev_us, 1.0, target_r, **live_rule).loc[FIRST:LAST]
     r_b = EN.btc_daily(df, lev_btc).loc[FIRST:LAST]
     years = lambda r: max((r.index[-1] - r.index[0]).days / 365.25, 1e-9)
     oos0 = SPLIT["out_of_sample"][0]
@@ -234,7 +239,8 @@ def reference() -> dict:
                 "max_drawdown_out_of_sample": compounded_drawdown(o)}
     out = {"made_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "window": [FIRST, LAST],
            "out_of_sample_from": SPLIT["out_of_sample"][0], "profile": cfg.get("profile", "balanced"),
-           "US100": {"rule": f"bracket: 1-sigma stop-loss, take-profit {target_r:g}R, else closed at 16:00; 1x",
+           "US100": {"rule": f"bracket: 1-sigma stop-loss, take-profit {target_r:g}R, else closed at "
+                             f"{prof.get('us100_exit_time', '16:00')}{', opening-gap filter' if live_rule['gap_min'] else ''}; 1x",
                      "all": stats([t["ret"] * 100 for t in us], [t["r"] for t in us]),
                      "out_of_sample": stats([t["ret"] * 100 for t in oos], [t["r"] for t in oos]),
                      "exits": exit_shares(us), "exits_out_of_sample": exit_shares(oos),
@@ -263,7 +269,7 @@ def rr_note() -> str:
     except (TypeError, KeyError):
         return ""
     return (f"1:3 means risking 1 to aim for 3, not a 3x return: in the backtest {x['target']:.0%} of trades reached "
-            f"the take-profit, {x['stop']:.0%} the stop-loss and {x['close']:.0%} closed at 16:00; the average trade "
+            f"the take-profit, {x['stop']:.0%} the stop-loss and {x['close']:.0%} closed at the end of the day; the average trade "
             f"made {u['avg_r']:+.2f}R.")
 
 

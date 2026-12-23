@@ -169,7 +169,7 @@ def write_report(picks, curves, n, distinct, now):
          "- **The signals themselves were not re-tuned.** Re-fitting them on data we've already studied would fit noise.",
          "- **Each profile was chosen on 2015–2020 only,** then checked on 2021–22 and 2023–26.",
          "- **Costs:** 1 bp per side on US Tech 100 and 10 bp on bitcoin, both multiplied by the leverage.",
-         "- **Overnight fee:** Capital.com's fee applies to leveraged bitcoin, on the full position, at (T-bill + 4%) a year.",
+         "- **Overnight fee:** Capital.com's fee applies to leveraged bitcoin, on the full position, at 0.06164% a night.",
          "- **Margin stop-outs:** a position closes when it loses half its margin, watched on minute data for US Tech 100.",
          "",
          "## The profiles",

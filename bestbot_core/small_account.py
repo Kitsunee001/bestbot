@@ -15,7 +15,7 @@ PATHS (the same rules and signals as BestBot):
   5. 1:1 reference: 50/50 at 1:1 with the stop.
 ACCOUNT MODEL, in dollars, with positions rounded DOWN to whole minimum lots:
   - Bitcoin: units = lots of 0.0001 BTC worth w x equity x leverage x share, chosen at each daily close. Costs: 10 bp
-    per side on every change. Above 1:1, an overnight fee of (T-bill + 4%) / 360 per night on the position. Margin
+    per side on every change. Above 1:1, Capital.com's overnight fee of 0.06164% on the position. Margin
     stop-out when equity falls to 50% of the position's margin (position / leverage), checked on the day's low.
   - US Tech 100: each trade is lots of 0.001 contract worth (1 - w) x equity x leverage, using the day's opening
     level and the day's starting equity. The trade's net return is the research engine's (1 bp per side, 1 bp slippage
@@ -78,7 +78,7 @@ def run(path, start, months, trades, opens, df, cash=CASH):
         return cash, cash, 0
     w, lb, lu, stop = path
     end = start + pd.DateOffset(months=months) - pd.Timedelta(days=1)
-    O, L, C, s, rf = (df[c].to_numpy(float) for c in ("O", "L", "C", "share", "rf"))
+    O, L, C, s = (df[c].to_numpy(float) for c in ("O", "L", "C", "share"))
     idx = df.index
     i0, i1 = idx.searchsorted(start), idx.searchsorted(end, side="right")
     e, units, low, skipped = cash, 0.0, cash, 0
@@ -89,7 +89,7 @@ def run(path, start, months, trades, opens, df, cash=CASH):
         if units > 0:                                   # bitcoin over the day
             c0 = C[i - 1]
             pos = units * c0
-            fee = pos * (rf[i] + 0.04) / 360.0 if lb > 1 else 0.0
+            fee = pos * EN.BTC_FEE_NIGHT if lb > 1 else 0.0
             p_stop = c0 - (e - 0.5 * pos / lb) / units  # equity at 50% of the position's margin
             if O[i] <= p_stop or L[i] <= p_stop:
                 px = O[i] if O[i] <= p_stop else p_stop
