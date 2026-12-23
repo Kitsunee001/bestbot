@@ -47,10 +47,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
 from bestbot_core import decisions as D
 from bot import crypto_trend_paper as CT
 from bot import p0 as P
+from bot import shared_config
 from bot.notifier import Notifier
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -443,7 +445,12 @@ def connect(a):
           f"{'' if not cfg.get('auto_exit') else ' (closing positions is automatic: auto_exit is on)'}.", flush=True)
     for n in CC.check_account(api):
         print("  NOTE:", n)
-    return CC.Executor(api, cfg, notify=(lambda t, b: None) if a.quiet else desktop)
+    ex = CC.Executor(api, cfg, notify=(lambda t, b: None) if a.quiet else desktop)
+    ex.guard = lambda: shared_config.against_main(json.loads(CC.SHARED.read_text(encoding="utf-8")), requests.get)
+    why = ex.guard()
+    if why:
+        print(f"  NOTE: no new positions: {why}. Exits still go through.", flush=True)
+    return ex
 
 
 def loop(a, st: dict, out: Alerts, feed, ex=None) -> None:

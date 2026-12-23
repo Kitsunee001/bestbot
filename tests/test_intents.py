@@ -56,7 +56,7 @@ def test_a_connected_copy_records_nothing(tmp_path, monkeypatch):
     A, sent = hosted(monkeypatch, tmp_path)
     A.trade(object(), "bitcoin", "Bitcoin trend", 1.0, 9.0, "x")                # a real executor: no record
     brackets.bracket_order(object(), {}, 1, 40.0, {"time": "10:30", "sigma": 0.004}, 1.0, 3.0)
-    assert len(sent) == 2 and not (tmp_path / "trades.json").exists()
+    assert len(sent) == 2 and intents.load() == []
 
 
 def test_bitcoin_is_published_once_per_day_and_target(tmp_path, monkeypatch):

@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from bot import brokers
 from bot import capital_com as CC
+from bot import shared_config
 from phone import brokers as shim
 from phone import follower as F
 from test_safeguards import BTC_RULES, RULES, Broker
@@ -36,6 +37,9 @@ class Account(Broker):
                 "instrument": {"lotSize": 1}, "snapshot": {**m["snapshot"], "marketStatus": "TRADEABLE"}}
 
 
+SHARED = shared_config.published(json.loads((ROOT / "config" / "bot.json").read_text()))
+
+
 class GitHub:
     """api.github.com and raw.githubusercontent.com: the trades file, then 304s while it doesn't change."""
 
@@ -50,7 +54,7 @@ class GitHub:
             return Reply(403, "rate limited")
         if url == F.FEED and (headers or {}).get("If-None-Match") == "v1":
             return Reply(304, "")
-        return Reply(200, json.dumps({"intents": self.intents}), {"ETag": "v1"})
+        return Reply(200, json.dumps({"config": SHARED, "intents": self.intents}), {"ETag": "v1"})
 
 
 class Reply:
@@ -66,7 +70,7 @@ def intent(market="us100", target=1, minutes_ago=6, **kw):
     due = NOW - timedelta(minutes=minutes_ago)
     return {"id": f"{market} {due.isoformat()} {target:+.6f}", "market": market, "target": target,
             "usd": 40.0 if market == "us100" else 9.0, "due": due.isoformat(), "utc": (due + timedelta(minutes=5)).isoformat(),
-            "reason": "10:30 New York check", "stop_frac": 0.005 if target and market == "us100" else None,
+            "config": SHARED["fingerprint"], "reason": "10:30 New York check", "stop_frac": 0.005 if target and market == "us100" else None,
             "profit_frac": 0.015 if target and market == "us100" else None,
             "max_spread_bp": 3.0 if market == "us100" else 50.0, **kw}
 

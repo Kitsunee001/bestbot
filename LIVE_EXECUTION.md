@@ -21,12 +21,15 @@ It works on the real account with every switch below still off, because it only 
 1. `"enabled": true` in that file (it is `false`);
 2. the Windows user variable `QTR_ENABLE_LIVE_TRADING` set to `I_ACCEPT_REAL_MONEY_RISK`;
 3. the phrase `I UNDERSTAND THE RISK`, typed each time;
-4. your `YES` for every order, exits included (`auto_trade` and `auto_exit` are `false`).
+4. a `config\bot.json` equal to the shared one on GitHub (`BestBot.exe config`);
+5. your `YES` for every order, exits included (`auto_trade` and `auto_exit` are `false`).
 
 Its limits fit a $25 account: $35 per order, $50 in total, $0.50 worst case at a stop-loss, $5 if bitcoin repeated its worst day, and $1 for a day's loss, after which nothing new opens.
 
 ## 3. The first small order test
-Do it on the demo account first. That needs an API key made for the demo account.
+**On the demo account first:** double-click `demo-test.bat` (or `python bestbot.py demo-test`). It asks for the details of an API key made for the demo account, keeps them in memory only, and tests the whole path: login, an order that must be refused, the smallest US100 and bitcoin positions, stop-loss and take-profit read back, no double order, a restart, a lost answer, and closing. The report goes to `logs\demo_test`.
+
+**Then one real order**, when you decide:
 ```
 BestBot.exe capital --test-order us100                    your usual settings
 BestBot.exe capital --test-order us100 --live-config      real money, after the four switches

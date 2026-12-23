@@ -10,6 +10,7 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   capital    Capital.com connection status (reads only, never orders). --ready checks everything an order needs, also
              without orders; --test-order us100 opens the smallest position after your YES, measures it and closes it.
              --live-config uses the separate real-money settings (config/live_execution.json, off): LIVE_EXECUTION.md
+  config     this computer's settings against the shared ones on GitHub; config --update takes the shared ones
   demo-test  the whole order path on a Capital.com DEMO account: asks for its API details, saves none of them
   background run the live signals in the background on this PC (alerts only; survives closing the window)
   status     is the background copy running? Its latest log lines
@@ -115,6 +116,33 @@ def cmd_settings(args):
           f"; daily loss stop {float(c['daily_loss_stop']):,.2f} in your account's currency (daily_loss_stop).")
 
 
+def cmd_config(args):
+    """This computer's config/bot.json against the shared one on GitHub; --update replaces it and keeps a copy."""
+    import json
+    import requests
+    from bot import capital_com as CC
+    from bot import shared_config as SC
+    mine = json.loads(CC.SHARED.read_text(encoding="utf-8"))
+    r = requests.get(SC.URL, timeout=20)
+    r.raise_for_status()
+    theirs = r.json()
+    print(f"This computer: revision {mine.get('revision')} ({SC.fingerprint(mine)}). Shared, on GitHub: revision "
+          f"{theirs.get('revision')} ({SC.fingerprint(theirs)}).")
+    diff = SC.differences(mine, theirs)
+    for d in diff:
+        print(f"  {d}")
+    if SC.problem(theirs):
+        print(f"  The shared one can't be used yet: {SC.problem(theirs)}.")
+    elif diff and "--update" in args:
+        CC.SHARED.with_suffix(".old.json").write_bytes(CC.SHARED.read_bytes())
+        CC.SHARED.write_text(r.text, encoding="utf-8")
+        print("  Updated. The previous file is config/bot.old.json.")
+    elif diff:
+        print("  No new position opens on this computer until they match: 'config --update' takes the shared one.")
+    else:
+        print("  They match.")
+
+
 def cmd_report(args):
     p = Path("BACKTEST_REPORT.md")
     print(p.read_text(encoding="utf-8") if p.exists() else "No report yet: run 'backtest' from the source folder.")
@@ -208,6 +236,8 @@ def run(cmd: str, args: list[str]) -> int:
             cmd_settings(args)
         elif cmd == "capital":
             importlib.import_module("bot.capital_com").main(live_flag(args or ["--status"]))
+        elif cmd == "config":
+            cmd_config(args)
         elif cmd == "demo-test":
             from bot import live_ready
             return 0 if live_ready.demo_main() else 1
@@ -300,7 +330,7 @@ def menu() -> int:
             return 0
 
 
-COMMANDS = {"demo-test", "alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
+COMMANDS = {"config", "demo-test", "alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
             "replay", "performance", "leverage", "mix", "all", "flat1530", "risk", "halt-reset"}
 
 

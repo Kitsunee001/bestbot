@@ -1,11 +1,7 @@
 {
  "mode": "demo",
- "epics": {"bitcoin": "", "us100": ""},
- "max_order_usd": 25,
- "max_total_usd": 50,
- "daily_loss_stop": 5,
- "rebalance_min_usd": 5,
- "confirm_timeout_s": 300,
  "auto_exit": false,
- "us100_stop_sigma": 0
+ "confirm_timeout_s": 300,
+ "us100_stop_sigma": 0,
+ "_help": "This computer only: demo or live, automatic orders or not. Sizes, limits and market codes are in config/bot.json; a max_... written here can only lower them."
 }

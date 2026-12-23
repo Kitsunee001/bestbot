@@ -79,10 +79,12 @@ from pathlib import Path
 
 import requests
 
+from bot import shared_config
 from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "capital.json"
+SHARED = ROOT / "config" / "bot.json"                  # sizes, limits and market codes, the same everywhere
 LIVE_CONFIG = ROOT / "config" / "live_execution.json"     # the separate real-money settings: only with --live-config
 STATE = ROOT / "state" / "capital"
 PORTFOLIO_HALT = ROOT / "state" / "portfolio_halt.json"   # BestBot's portfolio halt (bestbot_core/portfolio_risk.py)
@@ -95,6 +97,9 @@ DEFAULTS = {"mode": "demo", "epics": {"bitcoin": "", "us100": ""}, "max_order_us
             "us100_stop_sigma": 0, "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0,
             "btc_stress_drop_pct": 39.0, "max_btc_stress_loss_usd": 10.0}
 COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0}   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
+MAX_MOVE = {"us100": 0.002}     # an opening order isn't sent when the price moved more than this since it was sized: half
+MAX_MOVE_COIN = 0.01            # of a usual US Tech 100 stop, and 1% for the coins
+BALANCE_GAP = 0.2               # nothing opens when the account holds this much less than BestBot plans with
 MAX_QUOTE_AGE_S = 120.0         # an older price opens nothing (closing still goes through)
 SETTLE_UNKNOWN_S = 60.0         # an order without an answer is looked up on the account after this long
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
@@ -146,6 +151,12 @@ def load_config(path: Path | None = None) -> dict:
         user = json.loads(path.read_text())
         cfg.update({k: v for k, v in user.items() if k != "epics"})
         cfg["epics"].update(user.get("epics", {}))
+        shared = json.loads(SHARED.read_text()) if SHARED.exists() else {}
+        cfg.update(shared_config.limits(shared, user))
+        if shared.get("epics"):
+            cfg["epics"] = {k: shared["epics"][k] for k in ("bitcoin", "us100")}    # this computer trades these two
+        if shared.get("account_usd"):
+            cfg["account_usd"] = shared["account_usd"]
     return cfg
 
 
@@ -478,6 +489,9 @@ class Executor:
         self.alert = alert or self.notify           # important warnings (daily stop, stop-loss checks)
         self.state_dir, self.order_log = state_dir, order_log
         self.context: dict = {}                     # what caused the orders (the phone: the signal's id and times)
+        self.guard = lambda: None                   # why nothing may be opened now (the shared configuration), or None
+        self.account: dict = {}                     # the account as last read
+        self._leverages: tuple = (None, {})         # (day, the account's leverage settings)
         self.on_settled = lambda epic, deal_id: None    # told the deal an unanswered opening order turned out to be
         self._deals: dict = {}                      # the last look at each market's deals, for an unanswered order
 
@@ -491,7 +505,9 @@ class Executor:
         if acc is None:
             raise CapitalError("No account found.")
         bal = acc.get("balance", {})
-        return float(bal.get("balance", 0.0)) + float(bal.get("profitLoss", 0.0))
+        eq = float(bal.get("balance", 0.0)) + float(bal.get("profitLoss", 0.0))
+        self.account = {"equity": eq, "available": bal.get("available"), "currency": acc.get("currency")}
+        return eq
 
     def daily_result(self, now: datetime | None = None) -> dict:
         """Today's result since 00:00 UTC in the account's currency, and whether the daily loss stop is reached.
@@ -647,12 +663,28 @@ class Executor:
         self._report("CLOSE", deal[1], deal[2], epic, row["state"], f"{outcome(row)}. Reason: {reason}")
         return c.get("dealStatus") == "ACCEPTED"
 
+    def _price_wrong(self, epic: str, q: dict | None, mid: float) -> str | None:
+        """The last look at Capital.com's price before an opening order: why it isn't sent, or None. Closing never
+        depends on it."""
+        if q is None:
+            return "Capital.com's price couldn't be read just before sending"
+        if q["status"] not in (None, "TRADEABLE"):
+            return f"the market is {q['status']} now"
+        if q["age_s"] is not None and q["age_s"] > MAX_QUOTE_AGE_S:
+            return f"Capital.com's price is {q['age_s']:.0f} s old"
+        most = MAX_MOVE["us100"] if epic == (self.cfg.get("epics") or {}).get("us100") else MAX_MOVE_COIN
+        moved = (q["bid"] + q["offer"]) / 2 / mid - 1
+        if abs(moved) > most:
+            return f"the price moved {moved:+.2%} since the order was sized (limit {most:.1%})"
+        return None
+
     def quote(self, epic: str) -> dict | None:
-        """Bid and offer read just before an order (None if unreadable; the order still goes)."""
+        """Bid and offer read just before an order (None if unreadable: nothing is opened then, closing still goes)."""
         try:
             snap = self.api.market(epic).get("snapshot") or {}
             return {"bid": float(snap["bid"]), "offer": float(snap["offer"]),
-                    "time": snap.get("updateTimeUTC") or snap.get("updateTime")}
+                    "time": snap.get("updateTimeUTC") or snap.get("updateTime"), "status": snap.get("marketStatus"),
+                    "age_s": quote_age(snap, getattr(self.api, "server_time", None))}
         except Exception:
             return None
 
@@ -696,6 +728,48 @@ class Executor:
             return size, total, (f"{name[0].upper() + name[1:]} has no stop-loss in this strategy: a repeat of its worst "
                                  f"day (-{drop:g}%) would cost your {name} position about ${total:,.2f} ({lim}).{cut}")
         return 0.0, math.inf, "it has no stop-loss, so its worst case can't be checked against your limit"
+
+    def leverages(self) -> dict:
+        """The leverage set on the account per kind of market, read once a day."""
+        day = datetime.now(timezone.utc).date()
+        if self._leverages[0] != day:
+            try:
+                lev = self.api.preferences().get("leverages") or {}
+                self._leverages = (day, {k: (v or {}).get("current") for k, v in lev.items()})
+            except Exception:                           # noqa: BLE001 (shown as unknown; the margin below still counts)
+                return {}
+        return self._leverages[1]
+
+    def before_order(self, epic: str, size: float, held: float, price: float, lot: float, risk: float,
+                     rules: dict) -> tuple[dict, str | None]:
+        """(everything an opening order commits, why it isn't sent or None). Uses what was already read, except the
+        account when no loss limit read it."""
+        if not self.account:
+            self.equity()
+        eq, usd = self.account["equity"], size * lot * price
+        pct = rules.get("_margin_pct")
+        kind = "INDICES" if epic == (self.cfg.get("epics") or {}).get("us100") else "CRYPTOCURRENCIES"
+        out = {"market": epic, "balance": round(eq, 2), "currency": self.account.get("currency"),
+               "configured_balance": self.cfg.get("account_usd"), "leverage_on_account": self.leverages().get(kind),
+               "notional": round(usd, 2), "margin": round(usd * pct / 100, 2) if pct else None,
+               "available": self.account.get("available"), "max_loss": round(risk, 2),
+               "exposure_after": round(self._other_usd(epic) + held * lot * price + usd, 2)}
+        plan, free = out["configured_balance"], out["available"]
+        if plan and eq < (1 - BALANCE_GAP) * float(plan):
+            return out, (f"BestBot plans with {float(plan):,.2f} (account_usd in config/bot.json) but the account holds "
+                         f"{eq:,.2f}, so its positions would be too large")
+        if out["margin"] is not None and free is not None and out["margin"] > float(free):
+            return out, f"the margin, {out['margin']:,.2f}, is more than the {float(free):,.2f} available"
+        return out, None
+
+    @staticmethod
+    def before_text(b: dict) -> str:
+        show = lambda v: "unknown" if v is None else f"{v:,.2f}"
+        plan = b["configured_balance"]
+        off = f", BestBot plans with {show(plan)}" if plan and abs(b["balance"] - plan) > BALANCE_GAP * plan else ""
+        return (f"Account {show(b['balance'])} {b['currency'] or ''}{off}; {b['market']} at "
+                f"{b['leverage_on_account'] or 'unknown'}:1, position {show(b['notional'])}, margin {show(b['margin'])}, "
+                f"largest planned loss {show(b['max_loss'])}, all positions together {show(b['exposure_after'])}.")
 
     # -- actions
     def target(self, name: str, epic: str, target_units: float, price: float, rules: dict, reason: str,
@@ -765,11 +839,16 @@ class Executor:
                 steps = [s for s in steps if not adds_risk(s)]
             elif day["limit"] > 0:
                 notes.append(f"Today so far: {day['pnl']:+,.2f} (daily loss limit -{day['limit']:,.2f}).")
+        if any(adds_risk(s) for s in steps):
+            why = self.guard()
+            if why:
+                print(f"  {name}: no new position: {why}. Exits still go through.")
+                steps = [s for s in steps if not adds_risk(s)]
         opening = any(s[0] == "OPEN" for s in steps)
         spread_pts = max(float(rules.get("_offer") or 0.0) - float(rules.get("_bid") or 0.0), 0.0)
         stop_pts, widened = stop_distance(stop_frac, mid, rules) if stop_frac and opening else (None, False)
         tp_pts, tp_widened = stop_distance(profit_frac, mid, rules) if profit_frac and opening else (None, False)
-        risk_of, checked = {}, []
+        risk_of, before_of, checked = {}, {}, []
         for s in steps:
             if s[0] != "OPEN":
                 checked.append(s)
@@ -778,7 +857,13 @@ class Executor:
             if size <= 0:
                 print(f"  {name}: no new position: {text}.")
                 continue
-            risk_of[len(checked)] = risk
+            before, why = self.before_order(epic, size, held, mid, lot, risk, rules)
+            if why:
+                self._log({"strategy": name, "epic": epic, "before_order": before, "skipped": [why]})
+                print(f"  {name}: no new position: {why}.")
+                continue
+            notes.append(self.before_text(before))
+            risk_of[len(checked)], before_of[len(checked)] = risk, before
             checked.append((s[0], s[1], size, None))
             notes.append(text)
         steps = checked
@@ -806,6 +891,8 @@ class Executor:
             row, c = got
             if i in risk_of and math.isfinite(risk_of[i]):
                 row["risk_usd"] = round(risk_of[i], 4)
+            if i in before_of:
+                row["before_order"] = before_of[i]
             accepted = c.get("dealStatus") == "ACCEPTED"
             check = self._verify_stop(c, direction, size, lot, stop_pts, mid, tp_pts) if kind == "OPEN" and accepted and stop_pts \
                 else None
@@ -849,6 +936,13 @@ class Executor:
         order is blocked until the user checks."""
         side = direction if kind == "OPEN" else ("SELL" if direction == "BUY" else "BUY")
         q = self.quote(epic)
+        why = self._price_wrong(epic, q, mid) if kind == "OPEN" else None
+        if why:
+            self._log({"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
+                       "state": "not sent", "skipped": [why], "mid": mid, "quote": q})
+            print(f"  {name}: no new position: {why}.")
+            self.alert(f"BestBot didn't open {epic} ({self.account_kind()})", f"Nothing was sent: {why}.")
+            return None
         flag, order = self.state_dir / "UNCONFIRMED", {
             "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "strategy": name, "epic": epic,
             "action": kind, "direction": direction, "size": size, "deal_id": deal_id, "stop_pts": stop_pts,
@@ -962,7 +1056,10 @@ class Executor:
         """Dealing rules and the current mid price of a market."""
         m = self.api.market(epic)
         rules = dict(m.get("dealingRules") or {})
-        rules["_lotSize"] = (m.get("instrument") or {}).get("lotSize") or 1.0
+        ins = m.get("instrument") or {}
+        rules["_lotSize"] = ins.get("lotSize") or 1.0
+        if ins.get("marginFactor") and ins.get("marginFactorUnit", "PERCENTAGE") == "PERCENTAGE":
+            rules["_margin_pct"] = float(ins["marginFactor"])
         snap = m.get("snapshot") or {}
         rules["_decimals"] = snap.get("decimalPlacesFactor")          # price decimals (used to round stop distances)
         bid, offer = snap.get("bid"), snap.get("offer")

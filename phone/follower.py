@@ -27,6 +27,7 @@ from pathlib import Path
 import requests
 
 from bot import capital_com as CC
+from bot import shared_config
 from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
 
 REPO = "Kitsunee001/bestbot"
@@ -37,10 +38,11 @@ HEADERS = {"Accept": "application/vnd.github.raw+json", "User-Agent": "BestBot-p
 EPICS = {"bitcoin": "BTCUSD", "us100": "US100", "ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD"}   # ether, XRP: 2026-12-18
 NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum", "ETH-USD": "Ether trend", "XRP-USD": "XRP trend"}
 MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "coin": timedelta(hours=20)}
-# the limits of the user's PC (config/capital.json, 2026-12-15)
+# the most this app accepts, whatever the shared configuration says (config/bot.json, published with the orders)
 LIMITS = {"max_order_usd": 35.0, "max_total_usd": 65.0, "daily_loss_stop": 5.0, "rebalance_min_usd": 5.0,
           "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0, "btc_stress_drop_pct": 39.0,
           "max_btc_stress_loss_usd": 10.0}
+MAX_PRICE_GAP = 0.015                      # US100 against QQQ x (Nasdaq-100 per QQQ at the last close): more is a wrong price
 ERROR_ALERT = timedelta(minutes=30)        # a problem lasting this long is sent to the phone, once
 FAST = {0: 6, 1: 15, 5: 40, 6: 40, 7: 40, 8: 40}   # seconds between looks in the minutes of each half hour when a US Tech
                                            # 100 order can appear: the check on time (bestbot_core/on_time.py), where
@@ -90,6 +92,8 @@ class Follower:
         self.skew, self.day, self.halt_known = timedelta(0), None, False
         self.etag, self.intents, self.halt_checked = None, [], 0.0
         self.failing_since, self.failure_sent = None, False
+        self.shared: dict | None = None                # the hosted bot's configuration, as it came with the orders
+        self.ex.guard = lambda: shared_config.problem(self.shared)
         self.errors, self.last_target = {}, {}         # each signal's last error; each market's last decision handled
 
     @staticmethod
@@ -128,8 +132,21 @@ class Follower:
             self.intents = []
             return self.intents
         r.raise_for_status()
-        self.intents = json.loads(r.text).get("intents", [])
+        data = json.loads(r.text)
+        self.intents, self.shared = data.get("intents", []), data.get("config")
+        if not shared_config.problem(self.shared):
+            self.ex.cfg.update(shared_config.limits(self.shared, LIMITS), account_usd=self.shared["account_usd"])
         return self.intents
+
+    def config_problem(self, it: dict) -> str | None:
+        """Why this order may open nothing: the configuration it was made with isn't one this app can trust."""
+        why = shared_config.problem(self.shared)
+        if why:
+            return why
+        if it.get("config") != self.shared["fingerprint"]:
+            return "the order was made with another configuration than the one in force"
+        wrong = [k for k, e in (self.shared.get("epics") or {}).items() if EPICS.get(k) != e]
+        return f"the shared configuration uses other market codes ({', '.join(wrong)}) than this app" if wrong else None
 
     def mirror_halt(self) -> None:
         """Every 5 minutes: the hosted bot's portfolio halt (state/portfolio_halt.json), copied to the phone."""
@@ -173,7 +190,16 @@ class Follower:
                                                  "so nothing was done")
         if target and not self.halt_known:
             raise CC.CapitalError(f"{name}: the portfolio halt couldn't be read yet; nothing is opened")
+        why = self.config_problem(it) if target else None
+        if why:
+            raise CC.CapitalError(f"{name}: nothing is opened: {why}")
         rules, price = self.ex.rules(epic)
+        if target and it.get("signal_price") and it.get("index_per_share"):
+            gap = price / (float(it["signal_price"]) * float(it["index_per_share"])) - 1
+            self.ex.context["price_gap_bp"] = round(gap * 1e4, 1)
+            if abs(gap) > MAX_PRICE_GAP:
+                return self.skipped(news, name, due, f"Capital.com's {epic} price is {gap:+.1%} away from the price that "
+                                                     "made the signal")
         units = target * float(it["usd"]) / price
         if target:
             adds = market == "us100" or units > self.ex.holdings(epic)[0] + 1e-12

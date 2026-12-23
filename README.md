@@ -118,6 +118,13 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
 - **Leverage setting:** Capital.com's leverage for indices must be 1:1 for the no-fee rule. That would also hold BestBot's US Tech 100 trades in that account to 1:1.
 
 ## Settings
+**One configuration (2026-12-23):** `config/bot.json` on the main branch holds the account size, the strategy settings, the market codes and the limits for the hosted bot, the PC and the phone.
+- The hosted bot publishes it with the orders. The phone app takes its limits from there and never goes above its own built-in ones.
+- The PC compares its copy before opening anything. `BestBot.exe config` shows the differences and `BestBot.exe config --update` takes the shared one.
+- When the copies differ, are damaged, or can't be read, nothing new opens. Closing still works.
+- `config/capital.json` is about one computer only: demo or real money, and automatic orders or not. A limit written there can only lower the shared one.
+- Nothing opens either when the Capital.com account holds over 20% less than `account_usd`.
+
 - **`config\bot.json`:**
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
   - `btc_leverage` (optional): replaces the profile's bitcoin leverage. It's `1` since 2026-12-07; delete the line to use the profile's own;
@@ -128,7 +135,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
   - `account_usd`: the money the bot plans with. Position sizes are the account × weight × leverage.
 - **`config\capital.json`:**
   - the Capital.com mode, market codes and limits;
-  - orders are capped at $25 each and $50 in total until you raise `max_order_usd` and `max_total_usd`.
+  - your own lower limits, if you want any (the shared ones are in `config/bot.json`).
 
 ## Real money on Capital.com
 **Check, order test and separate real-money settings (off):** `LIVE_EXECUTION.md` (2026-12-23).

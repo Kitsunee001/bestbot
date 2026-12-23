@@ -111,6 +111,7 @@ def prepare(A, feed=None, now=utc_now, sleep=time.sleep, skew=clock_skew_s) -> b
     feed = feed or P.YahooMinuteFeed()
     try:
         feed.band_history(SYMBOL, day), feed.prev_close(SYMBOL, day)      # known before the check: loaded now
+        feed.prev_close("^NDX", day)                                      # for the phone's price check (intents.py)
     except Exception as e:                                                # read again after the bar
         print(f"  history not loaded early ({type(e).__name__})", flush=True)
     s = settled(feed, day, k, now, sleep)

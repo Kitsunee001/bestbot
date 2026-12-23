@@ -372,7 +372,7 @@ class Answers:
             return self.reply(200, self.confirm)
         if method == "GET":
             return self.reply(200, {"positions": [], "accounts": [{"preferred": True, "balance": {"balance": 100}}],
-                                    "snapshot": {"bid": 24999.0, "offer": 25001.0}})
+                                    "snapshot": {"bid": 42990.0, "offer": 43010.0}})
         self.sent += 1
         return self.reply(*self.order)
 

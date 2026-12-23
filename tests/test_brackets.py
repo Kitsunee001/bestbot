@@ -94,6 +94,9 @@ class FakeAPI:
     def positions(self):
         return []
 
+    def market(self, epic):
+        return {"snapshot": {"bid": 99.99, "offer": 100.01}}
+
     def accounts(self):
         return [{"preferred": True, "balance": {"balance": 100.0, "profitLoss": 0.0}}]
 
