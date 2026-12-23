@@ -94,6 +94,7 @@ class Broker:
 
     def close_position(self, deal_id):
         self.closed.append(deal_id)
+        self.held = [h for h in self.held if h[1] != deal_id]       # as at the broker: a closed deal is gone
         return {"dealStatus": "ACCEPTED", "dealReference": "c_1", "dealId": deal_id, "level": 24999.0}
 
     def position(self, deal_id):

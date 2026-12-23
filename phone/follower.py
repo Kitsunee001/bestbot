@@ -31,7 +31,7 @@ from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
 
 REPO = "Kitsunee001/bestbot"
 FEED = f"https://api.github.com/repos/{REPO}/contents/state/trades.json"
-HALT = f"https://api.github.com/repos/{REPO}/contents/state/portfolio_halt.json"
+HALT = f"https://raw.githubusercontent.com/{REPO}/main/state/portfolio_halt.json"     # not counted by GitHub's limit
 RAW = f"https://raw.githubusercontent.com/{REPO}/main/state/trades.json"      # fallback, cached up to 5 minutes
 HEADERS = {"Accept": "application/vnd.github.raw+json", "User-Agent": "BestBot-phone"}
 EPICS = {"bitcoin": "BTCUSD", "us100": "US100", "ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD"}   # ether, XRP: 2026-12-18
@@ -42,13 +42,26 @@ LIMITS = {"max_order_usd": 35.0, "max_total_usd": 65.0, "daily_loss_stop": 5.0, 
           "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0, "btc_stress_drop_pct": 39.0,
           "max_btc_stress_loss_usd": 10.0}
 ERROR_ALERT = timedelta(minutes=30)        # a problem lasting this long is sent to the phone, once
+FAST = {0, 1, 5, 6, 7, 8}                  # minutes of each half hour when a US Tech 100 order can appear: the check on
+                                           # time (bestbot_core/on_time.py), and GitHub's :05 / :35 run
+
+
+class StillOpen(CC.CapitalError):
+    """An exit order went out and the position is still there."""
 
 
 def interval(now: datetime) -> int:
-    """Seconds to the next look: 20 during the US session (either side of daylight saving) and the bitcoin check."""
+    """Seconds to the next look: 20 when a US Tech 100 order can appear, else 300. GitHub allows 60 requests an hour
+    without a login; looking every 20 seconds all session used them up in 20 minutes, and the phone then read a copy
+    up to 5 minutes old (2026-12-23)."""
     t = now.hour * 60 + now.minute
-    busy = (now.weekday() < 5 and 13 * 60 + 25 <= t <= 21 * 60 + 20) or 20 <= t <= 90
-    return 20 if busy else 300
+    if now.weekday() < 5 and 13 * 60 + 55 <= t <= 21 * 60:
+        m = t % 30
+        if m in FAST:
+            return 20
+        nxt = min((x - m) % 30 for x in FAST)               # be there when the next fast minute starts
+        return min(300, nxt * 60 - now.second)
+    return 300
 
 
 class Follower:
@@ -69,15 +82,41 @@ class Follower:
         CC.PORTFOLIO_HALT = self.home / "portfolio_halt.json"
         self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=tell,
                               state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=tell)
+        self.ex.on_settled = self.own_deal
         self.done_file = self.home / "done.json"
-        self.done = json.loads(self.done_file.read_text()) if self.done_file.exists() else []
-        self.etag, self.intents, self.halt_checked, self.checked = None, [], 0.0, False
+        self.done = self.saved(self.done_file, [])
+        self.open_file = self.home / "open_trade.json"  # its own US Tech 100 trade, and when it must be closed
+        self.skew, self.day, self.halt_known = timedelta(0), None, False
+        self.etag, self.intents, self.halt_checked = None, [], 0.0
         self.failing_since, self.failure_sent = None, False
         self.errors, self.last_target = {}, {}         # each signal's last error; each market's last decision handled
+
+    @staticmethod
+    def saved(f: Path, default):
+        """A saved file, or the default when it is missing or damaged. Nothing is then traded twice: the account's own
+        history is asked before every entry."""
+        try:
+            return json.loads(f.read_text())
+        except (OSError, ValueError):
+            return default
+
+    @staticmethod
+    def save(f: Path, data) -> None:
+        tmp = f.with_suffix(".tmp")                     # write then swap: a crash never leaves half a file
+        tmp.write_text(json.dumps(data))
+        tmp.replace(f)
+
+    def now(self) -> datetime:
+        """The time by GitHub's clock: a phone clock that is wrong would make old orders look new."""
+        return self.clock() + self.skew
 
     # -- what the hosted bot decided
     def feed(self) -> list[dict]:
         r = self.http.get(FEED, headers={**HEADERS, **({"If-None-Match": self.etag} if self.etag else {})}, timeout=20)
+        server = CC.http_date(r)
+        if server:
+            off = server - self.clock()
+            self.skew = off if abs(off) > timedelta(seconds=5) else timedelta(0)     # below: the network's own delay
         if r.status_code == 304:
             return self.intents
         if r.status_code in (403, 429):                 # GitHub's hourly limit: the raw copy instead
@@ -95,7 +134,10 @@ class Follower:
         """Every 5 minutes: the hosted bot's portfolio halt (state/portfolio_halt.json), copied to the phone."""
         if time.monotonic() - self.halt_checked < 300 and self.halt_checked:
             return
-        r = self.http.get(HALT, headers=HEADERS, timeout=20)
+        try:
+            r = self.http.get(HALT, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
+        except Exception:                               # exits never wait for this file
+            return
         f = self.home / "portfolio_halt.json"
         if r.status_code == 200:
             f.write_text(r.text)
@@ -103,12 +145,12 @@ class Follower:
             f.unlink(missing_ok=True)
         else:                                           # unknown: keep the last state, look again next time
             return
-        self.halt_checked = time.monotonic()
+        self.halt_checked, self.halt_known = time.monotonic(), True
 
     # -- following it
     def traded_since(self, epic: str, since: datetime) -> bool:
         """A position on this market opened or closed since `since` (your PC, you, a stop-loss or a take-profit)."""
-        now = self.clock()
+        now = self.now()
         fmt = "%Y-%m-%dT%H:%M:%S"
         start = max(since, now - timedelta(hours=23, minutes=58))     # the API allows one day at most
         acts = self.api.request("GET", "/api/v1/history/activity", params={
@@ -120,12 +162,16 @@ class Follower:
         market, target = it["market"], float(it["target"])
         kind = "exit" if market == "us100" and target == 0 else "entry" if market == "us100" else "coin"
         due, name, epic = datetime.fromisoformat(it["due"]), NAMES[market], EPICS[market]
-        if self.clock() - due > MAX_AGE[kind]:
+        if due - self.now() > timedelta(minutes=2):
+            raise CC.CapitalError(f"{name}: the signal is dated in the future ({due:%d %b %H:%M} UTC); not traded")
+        if self.now() - due > MAX_AGE[kind]:
             error = self.errors.pop(it["id"], None)
             return self.skipped(news, name, due, "too old to follow" + (f"; it kept failing: {error}" if error else ""))
         if kind != "exit" and self.traded_since(epic, due - timedelta(minutes=2)):
             return self.skipped(news, name, due, f"{epic} was already traded since the signal (your PC, you or a stop), "
                                                  "so nothing was done")
+        if target and not self.halt_known:
+            raise CC.CapitalError(f"{name}: the portfolio halt couldn't be read yet; nothing is opened")
         rules, price = self.ex.rules(epic)
         units = target * float(it["usd"]) / price
         if target:
@@ -136,21 +182,60 @@ class Follower:
                 self.notify(f"BestBot: no new {epic} position", f"The spread is {spread:.1f} bp, above the {limit:g} bp "
                             "limit (the edge is too thin at that cost).")
                 return
+        if kind == "entry" and it.get("close_by"):      # before sending: it must be closed even if the answer is lost
+            self.save(self.open_file, {"deals": [], "close_by": it["close_by"], "signal": it["id"]})
         out, sent = io.StringIO(), self.sent
         with contextlib.redirect_stdout(out):           # the Executor prints why it sends nothing; a phone has no console
             done = self.ex.target(name, epic, units, price, rules, f"phone, after the hosted bot: {it['reason']}",
                                   stop_frac=it.get("stop_frac"), profit_frac=it.get("profit_frac"))
+        if kind == "entry":
+            for r in done:
+                if r.get("action") == "OPEN" and r.get("position_id"):
+                    self.own_deal(epic, r["position_id"])
+        elif kind == "exit" and self.ex.holdings(epic)[1]:
+            raise StillOpen(f"{name}: the position is still open after the close order"
+                            f"{': ' + ' '.join(out.getvalue().split()) if out.getvalue().strip() else ''}")
+        elif kind == "coin" and (self.home / "capital" / "UNCONFIRMED").exists():
+            raise StillOpen(f"{name}: the order's outcome isn't known yet")     # looked up, then sent only if it wasn't
         if not done and self.sent == sent and out.getvalue().strip():
             self.skipped(news, name, due, " ".join(out.getvalue().split()))
 
+    def own_deal(self, epic: str, deal_id: str) -> None:
+        t = self.saved(self.open_file, None)
+        if t and epic == EPICS["us100"] and deal_id not in t["deals"]:
+            self.save(self.open_file, {**t, "deals": t["deals"] + [deal_id]})
+
+    def close_overdue(self) -> None:
+        """The last resort of a trade that must not be held overnight: closed at its own time, without GitHub, when no
+        close order came. Only the deals this phone opened; your own positions stay."""
+        t = self.saved(self.open_file, None)
+        if not t or self.now() < datetime.fromisoformat(t["close_by"]):
+            return
+        self.ex.context = {"signal_id": t["signal"]}
+        blocked = self.ex._check()                      # an unanswered order is settled first: it may be this trade
+        if blocked:
+            raise CC.CapitalError(f"US Tech 100: the end-of-day close waits because {blocked}")
+        t = self.saved(self.open_file, t)
+        ok = [self.ex.close_deal(NAMES["us100"], EPICS["us100"], d, "end of day: no close order had arrived")
+              for d in t["deals"]]
+        if not all(ok):
+            raise StillOpen("US Tech 100: the position is still open at the end of the day")
+        self.open_file.unlink(missing_ok=True)
+
     def skipped(self, news: bool, name: str, due: datetime, why: str) -> None:
+        self.ex._log({"strategy": name, "skipped": [why]})
         if news:                                        # bitcoin's unchanged decision is published again every 30 minutes
             self.notify(f"BestBot didn't trade: {name}", f"Signal of {due:%d %b %H:%M} UTC: {why}")
 
     def step(self) -> None:
-        if not self.checked:                            # the saved details are tried at once, not when an order is due
-            self.api.accounts()
-            self.checked = True
+        if self.day != self.now().date():               # the login is tried at once, not when an order is due, and the
+            self.ex.daily_result(self.now())            # day's loss counts from its start, not from its first order
+            self.day = self.now().date()
+        overdue = None
+        try:
+            self.close_overdue()
+        except Exception as e:                          # told below; the other markets are still followed
+            overdue = e
         intents = self.feed()
         self.mirror_halt()
         for market in EPICS:
@@ -161,6 +246,10 @@ class Follower:
             if it["id"] in self.done:
                 continue
             news = market == "us100" or it["target"] != self.last_target.get(market)
+            self.ex.context = {"signal_id": it["id"], "signal_due_utc": it["due"], "signal_data_utc": it.get("data_utc"),
+                               "signal_published_utc": it["utc"], "signal_seen_utc": self.now().isoformat(),
+                               "leverage": it.get("leverage") or (1 if market != "us100" else None),
+                               "signal_price": it.get("signal_price"), "signal_symbol": it.get("signal_symbol")}
             try:
                 self.handle(it, news)                   # an error before any order: retried on the next look
             except Exception as e:
@@ -168,11 +257,13 @@ class Follower:
                 raise
             self.last_target[market] = it["target"]
             self.done = (self.done + [it["id"]])[-200:]
-            self.done_file.write_text(json.dumps(self.done))
+            self.save(self.done_file, self.done)
+        if overdue:
+            raise overdue
 
     def run(self, stopped=lambda: False) -> None:
         while not stopped():
-            now, pause = self.clock(), None
+            now, pause = self.now(), None
             try:
                 self.step()
                 self.status(f"Last look {now:%H:%M:%S} UTC: all fine.")
@@ -188,6 +279,8 @@ class Follower:
                                 f"{type(e).__name__}: {e}"[:300])
                 if isinstance(e, CC.LoginRefused):      # Capital.com allows 20 logins per 5 minutes per key (the PC's too)
                     pause = 300
+                elif isinstance(e, StillOpen):          # an exit: again soon, without flooding the broker or you
+                    pause = 75
             wake = time.monotonic() + (pause or interval(now))
             while time.monotonic() < wake and not stopped():
                 time.sleep(1)

@@ -31,7 +31,8 @@ BestBot runs in the GitHub repository `bestbot`, public since 2026-12-09 (the re
 The workflow `.github/workflows/relay.yml` starts every check on time, with nothing running on your PC. Each relay run takes a few seconds: it starts the BestBot check (`hosted.yml`) when a slot is due, then queues the next relay run behind a wait timer (the environments `relay-wait-1` to `relay-wait-480`, in minutes). A run waiting on a timer holds no GitHub machine and costs nothing. That keeps it within GitHub's Actions rules, which forbid a job that runs nonstop. Wait timers exist only on public repositories, which is why the repository is public.
 
 **Slots (UTC):**
-- weekdays: :05 and :35 from 13:05 to 20:35 for the US Tech 100 checks;
+- weekdays: :56 and :26 from 13:56 to 20:26 for the US Tech 100 checks on time (the run waits for the half hour's bar,
+  `bestbot_core/on_time.py`), then :05 and :35 from 13:05 to 20:35 as the backup, and for the coins;
 - weekdays: 19:45 and 20:45 for the close reminder;
 - weekdays: 21:30, after the close (paper results and the daily summary);
 - every day: 00:25 for the crypto check;

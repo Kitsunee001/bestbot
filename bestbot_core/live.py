@@ -445,6 +445,10 @@ def run(argv: list[str], execute: bool = False) -> None:
         if portfolio_risk.halted():
             print(f"PORTFOLIO HALT ON: {portfolio_risk.halted()['reason']}. Entry alerts are marked; delete "
                   "state/portfolio_halt.json to resume.", flush=True)
+        if scheduled and os.environ.get("BESTBOT_ONTIME") == "1":
+            from bestbot_core import on_time            # started before the half hour: waits for its bar (2026-12-23)
+            if not on_time.prepare(A):
+                return
         A.main(["--btc-usd", f"{s['btc_usd']:.2f}", "--us100-usd", f"{s['us100_usd']:.2f}", *args])
     except SystemExit as e:                         # the copied alerts name TradeBot.exe in their messages
         if isinstance(e.code, str):

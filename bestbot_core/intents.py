@@ -29,14 +29,14 @@ def load(path: Path | None = None) -> list[dict]:
 
 
 def record(market: str, target: float, usd: float, reason: str, due: pd.Timestamp, stop_frac: float | None = None,
-           profit_frac: float | None = None, spread_bp: float | None = None, path: Path | None = None) -> dict:
+           profit_frac: float | None = None, spread_bp: float | None = None, path: Path | None = None, **more) -> dict:
     """Append one order decision (once: the id is the market, the decision's due time and the target)."""
     path = path or FILE
     due_utc = pd.Timestamp(due).tz_convert("UTC").floor("s")
     row = {"id": f"{market} {due_utc.isoformat()} {float(target):+.6f}", "market": market, "target": float(target),
            "usd": round(float(usd), 2), "due": due_utc.isoformat(),
            "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "reason": reason,
-           "stop_frac": stop_frac, "profit_frac": profit_frac, "max_spread_bp": spread_bp}
+           "stop_frac": stop_frac, "profit_frac": profit_frac, "max_spread_bp": spread_bp, **more}
     rows = load(path)
     if all(r.get("id") != row["id"] for r in rows):
         rows.append(row)
@@ -73,9 +73,14 @@ def install(A, s: dict) -> None:
 
     def entry(new, usd, info, stop_k, target_r):
         frac = stop_k * info["sigma"]
-        due = pd.Timestamp(f"{pd.Timestamp.now(tz=NY).date()} {info['time']}").tz_localize(NY)
+        day = pd.Timestamp.now(tz=NY).date()
+        due = pd.Timestamp(f"{day} {info['time']}").tz_localize(NY)
+        # the phone closes its own trade at this time if no close order reached it (2026-12-23); after the normal close
+        by = pd.Timestamp(f"{day} {'15:50' if s.get('us100_exit_time') == '15:30' else '15:57'}").tz_localize(NY)
         record("us100", new, usd, f"{info['time']} New York check: {A.WORD[new]} with a stop-loss and a "
-               f"1:{target_r:g} take-profit", due, frac, target_r * frac, spread.get("us100"))
+               f"1:{target_r:g} take-profit", due, frac, target_r * frac, spread.get("us100"),
+               close_by=by.tz_convert("UTC").isoformat(), data_utc=info.get("data_utc"), leverage=s.get("lev_us"),
+               signal_price=info.get("price"), signal_symbol="QQQ")
 
     def recorded_order(ex, s2, new, usd, info, stop_k, target_r):
         if ex is None:

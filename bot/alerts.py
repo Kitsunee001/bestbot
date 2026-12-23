@@ -59,6 +59,7 @@ STATE = (_HOME or ROOT / "state" / "alerts") / "state.json"
 LOG = (_HOME or ROOT / "logs" / "alerts") / "alerts.jsonl"
 SETTINGS = ROOT / "config" / "alerts.json"           # dollar amounts used when no option is given (e.g. the .exe)
 NY = "America/New_York"
+FEED = None                          # a feed prepared before the check (bestbot_core/on_time.py), else a new one
 SYMBOL = "QQQ"                       # P0's Nasdaq 100 instrument; the target maps to Capital.com's US Tech 100
 LATE = pd.Timedelta(minutes=5)       # a check this late (catching up after a restart) is not alerted on its own
 POLL = 20                            # seconds between loop passes
@@ -122,6 +123,14 @@ class US100:
         j = int(np.argmax(hit))
         return b0 + j, float(min(op[j], stop) if self.pos > 0 else max(op[j], stop)), float(stop)
 
+    def keep_inputs(self, k, O, H, L, C, hist, pc) -> None:
+        """The exact inputs of a check, for the decision audit log (bestbot_core/decisions.py)."""
+        self.last_inputs = {"bars": k + 1, **{n: D.pack(a[:k + 1]) for n, a in (("O", O), ("H", H), ("L", L), ("C", C))},
+                            "hist_closes": D.pack(hist[0]), "hist_opens": D.pack(hist[1]), "hist_shape": list(hist[0].shape),
+                            "prev_close": float(pc) if np.isfinite(pc) else None,
+                            "state_before": {"pos": self.pos, "entry_bar": self.entry_bar,
+                                             "entry_sigma": self.entry_sigma, "last_bar": self.last_bar}}
+
     def check(self, date, k):
         """Decision at check k. Returns (old, new, info), or None when the data does not allow a decision.
         info["stopped"] is (bar, fill, level) when the protective stop closed the position since the last check."""
@@ -131,12 +140,7 @@ class US100:
         if hist is None:
             return None
         O, H, L, C = self.feed.today(self.s, date)
-        pc0 = self.feed.prev_close(self.s, date)            # the exact inputs, for the decision audit log
-        self.last_inputs = {"bars": k + 1, **{n: D.pack(a[:k + 1]) for n, a in (("O", O), ("H", H), ("L", L), ("C", C))},
-                            "hist_closes": D.pack(hist[0]), "hist_opens": D.pack(hist[1]), "hist_shape": list(hist[0].shape),
-                            "prev_close": float(pc0) if np.isfinite(pc0) else None,
-                            "state_before": {"pos": self.pos, "entry_bar": self.entry_bar,
-                                             "entry_sigma": self.entry_sigma, "last_bar": self.last_bar}}
+        self.keep_inputs(k, O, H, L, C, hist, self.feed.prev_close(self.s, date))
         sigma = P.noise_sigma(hist[0][:, P.CHECKS.index(k)], hist[1])
         if not np.isfinite(sigma):
             return None
@@ -400,7 +404,7 @@ def main(argv=None):
     check_freeze(out)
     a.stop_k = us100_stop_setting()
     ex = connect(a) if a.execute else None
-    st, feed = load_state(), P.YahooMinuteFeed()
+    st, feed = load_state(), FEED or P.YahooMinuteFeed()
     what = "orders need your typed YES" if ex else "no orders are placed"
     stop = f" (protective stop {a.stop_k:g} sigma)" if a.stop_k else ""
     print(f"Trade alerts | bitcoin ${a.btc_usd:,.0f}, US Tech 100 ${a.us100_usd:,.0f}{stop} | {what} | Ctrl+C to stop",

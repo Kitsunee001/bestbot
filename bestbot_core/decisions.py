@@ -85,11 +85,19 @@ def verify(f: Path) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------- the two markets
+def data_time(feed, day) -> str | None:
+    """When the feed downloaded the day's minutes (UTC), or None for a feed that doesn't download."""
+    hit = (getattr(feed, "_cache", None) or {}).get(("QQQ", str(getattr(day, "date", lambda: day)())))
+    return hit[0].tz_convert("UTC").isoformat(timespec="milliseconds") if hit else None
+
+
 def us100(day, k: int, eng, res, now_ny, due, source: str = "Yahoo QQQ 1m/5m/1d (yfinance)") -> dict:
     """One US Tech 100 check, from the engine's own inputs (bot/alerts.py US100.last_inputs)."""
     inp = getattr(eng, "last_inputs", None) or {}
     row = {"id": f"us100 {str(getattr(day, 'date', lambda: day)())} {k}", "market": "us100", "check_bar": k,
            "decision_due_ny": str(due), "decided_ny": str(now_ny), "source": source,
+           "data_utc": data_time(eng.feed, day), "engine": type(eng).__name__,
+           **{x: getattr(eng, x, None) for x in ("stop_k", "target_r", "gap_min")},
            "freshness_s": round((now_ny.tz_localize(None) - due).total_seconds(), 1) if hasattr(now_ny, "tz_localize")
            else None}
     if res is None:
@@ -98,7 +106,7 @@ def us100(day, k: int, eng, res, now_ny, due, source: str = "Yahoo QQQ 1m/5m/1d 
     row.update({"previous": int(old), "intended": int(new), "signal": {1: "long", -1: "short", 0: "flat"}[int(new)],
                 "status": "changed" if new != old else "unchanged",
                 "values": {x: info.get(x) for x in ("price", "upper", "lower", "average", "sigma")},
-                "stopped": info.get("stopped"), "inputs": inp})
+                "stopped": info.get("stopped"), "exit": info.get("exit"), "inputs": inp})
     return row
 
 
@@ -113,8 +121,10 @@ def bitcoin(b: dict, prev, price_file: Path | None = None, market: str = "bitcoi
             "inputs": {"price_file": str(price_file.relative_to(ROOT)) if price_file else None, "price_file_sha256": sha}}
 
 
-def replay(row: dict, stop_k: float) -> int:
-    """Recompute a US Tech 100 decision from its row alone: the position the engine reaches. Uses the live engine."""
+def replay(row: dict, stop_k: float | None = None) -> int:
+    """Recompute a US Tech 100 decision from its row alone: the position the engine reaches. Uses the engine the row
+    names (US100Bracket is the live one; the log missed it until 2026-12-23)."""
+    from bestbot_core.brackets import US100Bracket
     from bot import alerts as A
     from bot import p0 as P
     inp = row["inputs"]
@@ -133,10 +143,12 @@ def replay(row: dict, stop_k: float) -> int:
             return unpack(inp["hist_closes"], tuple(inp["hist_shape"])), unpack(inp["hist_opens"], (inp["hist_shape"][0],))
 
         def prev_close(self, s, d):
-            return inp["prev_close"]
+            return float("nan") if inp["prev_close"] is None else inp["prev_close"]
 
     st = inp["state_before"]
-    eng = A.US100(Snapshot(), pos=st["pos"], stop_k=stop_k, entry_bar=st["entry_bar"], entry_sigma=st["entry_sigma"],
-                  last_bar=st["last_bar"])
+    kw = dict(pos=st["pos"], stop_k=row.get("stop_k") if stop_k is None else stop_k, entry_bar=st["entry_bar"],
+              entry_sigma=st["entry_sigma"], last_bar=st["last_bar"])
+    eng = (US100Bracket(Snapshot(), target_r=row["target_r"], gap_min=row["gap_min"], **kw)
+           if row.get("engine") == "US100Bracket" else A.US100(Snapshot(), **kw))
     eng.check(None, row["check_bar"])
     return eng.pos

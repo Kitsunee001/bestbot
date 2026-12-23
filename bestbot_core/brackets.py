@@ -23,6 +23,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from bestbot_core import decisions as D
 from bot import alerts as A
 from bot import p0 as P
 
@@ -72,6 +73,7 @@ class US100Bracket(A.US100):
         if hist is None:
             return None
         O, H, L, C = self.feed.today(self.s, date)
+        self.keep_inputs(k, O, H, L, C, hist, self.feed.prev_close(self.s, date))
         sigma = P.noise_sigma(hist[0][:, P.CHECKS.index(k)], hist[1])
         if not np.isfinite(sigma):
             return None
@@ -174,7 +176,7 @@ def make_pass(s: dict, target_r: float = TARGET_R):
         if st.get("us_day") != str(day.date()):
             st.update({"us_day": str(day.date()), "us_done": [], "us_pos": 0, "us_close_sent": False,
                        "us_info_sent": False, "us_entry_bar": None, "us_entry_sigma": None, "us_last_bar": None,
-                       "us_model_pnl": 0.0, "us_halted": False})
+                       "us_model_pnl": 0.0, "us_halted": False, "us_ordered": False})
         if not P.YahooMinuteFeed.trading_day(day):
             return
         if not st["us_info_sent"]:
@@ -197,7 +199,11 @@ def make_pass(s: dict, target_r: float = TARGET_R):
             if now < due or not feed.ready(A.SYMBOL, day, k):
                 break
             entry_bar = eng.entry_bar
+            eng.last_inputs = None
             res = eng.check(day, k)
+            D.safely(lambda: D.append(D.us100(day, k, eng, res, now_ny, due)))
+            not_traded = lambda why, k=k: D.safely(lambda: D.append(
+                {"id": f"us100 {day.date()} {k}", "market": "us100", "status": "not traded", "why": why}))
             st["us_done"].append(t)
             st.update({"us_pos": eng.pos, "us_entry_bar": eng.entry_bar, "us_entry_sigma": eng.entry_sigma,
                        "us_last_bar": eng.last_bar})
@@ -219,11 +225,14 @@ def make_pass(s: dict, target_r: float = TARGET_R):
             if new != 0 and old == 0 and end == "15:30" and t == "15:30":
                 eng.pos, eng.entry_bar, eng.entry_sigma = 0, None, None       # flat at 15:30: no last entry
                 st.update({"us_pos": 0, "us_entry_bar": None, "us_entry_sigma": None})
+                not_traded("no entry at 15:30, when open trades close")
                 continue
             if new != 0 and old == 0 and st.get("us_halted"):
+                not_traded("daily loss limit reached earlier")
                 continue                                    # daily loss stop: nothing more today
             if new != 0 and old == 0 and limit > 0 and -float(st.get("us_model_pnl") or 0.0) >= limit - 1e-9:
                 st["us_halted"] = True
+                not_traded("daily loss limit reached")
                 out.send("US Tech 100: daily loss limit reached, no more trades today",
                          f"The trades alerted today lost about ${-st['us_model_pnl']:,.2f} at the alerted size (model "
                          f"prices, before your real fills), reaching your daily loss limit of ${limit:,.2f} "
@@ -239,12 +248,22 @@ def make_pass(s: dict, target_r: float = TARGET_R):
                                                                           if k2 not in ("stopped", "exit")}},
                          push=not late)
                 caught_up = caught_up or late
-                if not late:
+                if late:
+                    not_traded(f"checked {(now - due).total_seconds() / 60:.0f} minutes late")
+                else:
+                    info["data_utc"] = D.data_time(feed, day)
+                    st["us_ordered"] = True
                     bracket_order(ex, s, new, usd, info, stop_k, target_r)
         if caught_up:
             out.send(f"US Tech 100: current position {A.WORD[st['us_pos']]}", "Caught up after a delay; follow the "
                      "latest alert only.", "us100_catchup")
         close_due = day + (pd.Timedelta(hours=15, minutes=30) if end == "15:30" else pd.Timedelta(hours=15, minutes=45))
+        if (st.get("us_ordered") and (st["us_pos"] == 0 or st.get("us_halted")) and not st["us_close_sent"]
+                and now_ny.tz_localize(None) >= close_due):
+            # The model is flat (QQQ reached a level) but the real trade, filled later on another instrument, may not
+            # be: always send the end-of-day close (2026-12-23). It does nothing when nothing is held.
+            st["us_close_sent"] = True
+            A.trade(ex, "us100", "US Tech 100 momentum", 0, usd, "end of day: close whatever is left of today's trades")
         if st.get("us_halted"):                             # the positions after the stop were never alerted
             return
         if st["us_pos"] != 0 and now_ny.tz_localize(None) >= close_due and not st["us_close_sent"]:

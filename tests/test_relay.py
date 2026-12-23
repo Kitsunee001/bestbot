@@ -29,6 +29,10 @@ def test_slots_and_waits(relay):
     assert relay.due_slot(utc("2026-12-09T21:40")) == (utc("2026-12-09T21:30"), "paper")
     assert relay.due_slot(utc("2026-12-12T21:31")) == (utc("2026-12-12T21:30"), "check")      # Saturday summary
     assert relay.next_slot(utc("2026-12-09T13:05:30")) == utc("2026-12-09T13:35")
+    assert relay.next_slot(utc("2026-12-09T15:06")) == utc("2026-12-09T15:26")               # the run for 15:30
+    assert relay.due_slot(utc("2026-12-09T15:27")) == (utc("2026-12-09T15:26"), "ontime")
+    assert relay.due_slot(utc("2026-12-09T15:36")) == (utc("2026-12-09T15:35"), "check")      # its backup
+    assert not any(t == "ontime" for _, t in relay.T.slots(utc("2026-12-12T00:00").date()))   # Saturday
     assert relay.next_slot(utc("2026-12-11T21:31")) == utc("2026-12-12T00:25")               # Friday night
     assert relay.wait_env(28.0) == "relay-wait-15" and relay.wait_env(0.4) == "relay-wait-1"
     assert relay.wait_env(1265) == "relay-wait-480" and relay.wait_env(9.6) == "relay-wait-8"

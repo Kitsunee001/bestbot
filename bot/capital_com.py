@@ -71,6 +71,7 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import requests
@@ -90,6 +91,8 @@ DEFAULTS = {"mode": "demo", "epics": {"bitcoin": "", "us100": ""}, "max_order_us
             "us100_stop_sigma": 0, "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0,
             "btc_stress_drop_pct": 39.0, "max_btc_stress_loss_usd": 10.0}
 COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0}   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
+MAX_QUOTE_AGE_S = 120.0         # an older price opens nothing (closing still goes through)
+SETTLE_UNKNOWN_S = 60.0         # an order without an answer is looked up on the account after this long
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
 TRADING_TX = {"TRADE", "SWAP", "TRADE_COMMISSION", "TRADE_COMMISSION_GSL", "FX_COMMISSION", "TRADE_CORRECTION",
               "TRADE_SLIPPAGE_PROTECTION", "CORPORATE_ACTION", "REBATE", "INACTIVITY_FEE", "NEGATIVE_BALANCE_PROTECTION"}
@@ -132,6 +135,30 @@ def environment(cfg: dict, cli_live_flag: bool, env=os.environ) -> str:
     return "live"
 
 
+def http_date(r) -> datetime | None:
+    """The server's clock when it sent this answer, or None."""
+    try:
+        return parsedate_to_datetime(r.headers["Date"]).astimezone(timezone.utc)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def quote_age(snap: dict, server: datetime | None) -> float | None:
+    """Seconds since the market's price last changed, or None if the answer doesn't say. The docs show updateTime
+    without its time zone (2026-12-23), so for that field whole hours are ignored: 2 to 58 minutes are caught, an exact
+    number of hours is not."""
+    if float(snap.get("delayTime") or 0) > 0:               # a delayed price feed, in minutes
+        return float(snap["delayTime"]) * 60
+    try:
+        utc = "updateTimeUTC" in snap
+        t = datetime.fromisoformat(str(snap["updateTimeUTC" if utc else "updateTime"]).replace("Z", ""))
+        age = (server - t.replace(tzinfo=timezone.utc)).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return None
+    age = age if utc else (age + 60) % 3600 - 60            # the server's Date has whole seconds: allow a little ahead
+    return max(age, 0.0)
+
+
 # =============================================================================== API client
 class CapitalCom:
     """Thin REST client. Credentials are read from the environment at login and kept only in memory."""
@@ -147,6 +174,7 @@ class CapitalCom:
         self.http = session or requests.Session()
         self._tokens: dict | None = None
         self._last = 0.0
+        self.server_time: datetime | None = None     # the Date of Capital.com's last answer: quotes are aged against it
 
     def __repr__(self):                 # never show tokens or credentials
         return f"CapitalCom({self.env_name}, logged_in={self._tokens is not None})"
@@ -187,6 +215,7 @@ class CapitalCom:
         headers = {**self._tokens, "Content-Type": "application/json"}
         r = self.http.request(method, self.base + path, headers=headers, timeout=20, **kw)
         self._last = time.time()
+        self.server_time = http_date(r)
         if r.status_code == 401 and retry:            # session expired: log in again once
             self._tokens = None
             return self.request(method, path, retry=False, **kw)
@@ -395,6 +424,9 @@ class Executor:
         self.api, self.cfg, self.ask, self.notify = api, cfg, ask, notify or (lambda t, b: None)
         self.alert = alert or self.notify           # important warnings (daily stop, stop-loss checks)
         self.state_dir, self.order_log = state_dir, order_log
+        self.context: dict = {}                     # what caused the orders (the phone: the signal's id and times)
+        self.on_settled = lambda epic, deal_id: None    # told the deal an unanswered opening order turned out to be
+        self._deals: dict = {}                      # the last look at each market's deals, for an unanswered order
 
     # -- guards
     def killed(self) -> bool:
@@ -464,13 +496,15 @@ class Executor:
             size, d = float(pos.get("size", 0.0)), pos.get("direction")
             net += size if d == "BUY" else -size
             deals.append((pos.get("dealId"), d, size))
+        self._deals[epic] = [d[0] for d in deals]
         return net, deals
 
     def _log(self, row: dict):
         self.order_log.parent.mkdir(parents=True, exist_ok=True)
         with open(self.order_log, "a") as f:
             f.write(json.dumps({"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                "server": self.api.env_name, **row}) + "\n")
+                                "server": self.api.env_name, "result_type": f"broker-{self.api.env_name}", **self.context,
+                                **row}) + "\n")
 
     def _confirm(self, text: str, exit_only: bool) -> bool:
         if self.cfg.get("auto_trade") or (exit_only and self.cfg.get("auto_exit")):
@@ -499,10 +533,62 @@ class Executor:
         if self.killed():
             return "the kill switch (state/capital/KILL) is on"
         flag = self.state_dir / "UNCONFIRMED"
-        if flag.exists():
+        if flag.exists() and not self._settle_unknown(flag):
             return (f"an earlier order's outcome is unknown ({flag}). Check your positions on Capital.com, then delete "
                     "that file")
         return None
+
+    def _settle_unknown(self, flag: Path) -> bool:
+        """An order without an answer (a timeout, or the app killed while sending): read the account to learn whether
+        it went through, and lift the block only when that is certain (2026-12-23). It used to need a file deleted by
+        hand, which nobody can do on Android, and it blocks exits too. The order itself is never sent again here."""
+        try:
+            st = json.loads(flag.read_text())
+            epic, sent = st["epic"], datetime.fromisoformat(st["utc"])
+            before = set(st["deals"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return False                                    # an older file or a damaged one: the user checks
+        if (datetime.now(timezone.utc) - sent).total_seconds() < SETTLE_UNKNOWN_S:
+            return False
+        _, deals = self.holdings(epic)
+        if st["action"] == "CLOSE":
+            placed = all(d[0] != st["deal_id"] for d in deals)
+        else:
+            new = [d for d in deals if d[0] not in before]
+            if any(d[1] != st["direction"] or abs(d[2] - st["size"]) > 1e-9 for d in new) or len(new) > 1:
+                return False                                # something else was opened too: the user checks
+            placed = bool(new)
+            if placed:
+                self.on_settled(epic, new[0][0])
+            if placed and st.get("stop_pts"):
+                pos = (self.api.position(new[0][0]) or {}).get("position") or {}
+                if "stopLevel" in pos and pos["stopLevel"] is None:
+                    self.alert("Capital.com: check your new position", f"{epic}: Capital.com shows NO stop-loss on the "
+                               f"position whose confirmation was lost. Set it about {st['stop_pts']:g} points away.")
+        what = f"{st['action']} {st['direction']} {st['size']:g} {epic}"
+        self._log({"epic": epic, "action": "RECONCILE", "order": what, "placed": placed, "order_utc": st["utc"]})
+        flag.unlink(missing_ok=True)
+        self.alert("BestBot: the unanswered order is settled", f"{what} {'was placed' if placed else 'was not placed'}, "
+                   "according to your open positions. BestBot trades again.")
+        return True
+
+    def close_deal(self, name: str, epic: str, deal_id: str, reason: str) -> bool:
+        """Close one deal if it is still open. True when it is no longer held."""
+        deal = next((d for d in self.holdings(epic)[1] if d[0] == deal_id), None)
+        if deal is None:
+            return True
+        blocked = self._check()
+        if blocked:
+            raise CapitalError(f"{epic}: can't close because {blocked}")
+        rules, mid = self.rules(epic)
+        got = self._send(name, epic, "CLOSE", deal[1], deal[2], deal_id, float(rules.get("_lotSize") or 1.0), mid,
+                         time.time(), reason)
+        if got is None:
+            return False
+        row, c = got
+        self._log(row)
+        self._report("CLOSE", deal[1], deal[2], epic, c.get("dealStatus"), f"Closed at {c.get('level')}. Reason: {reason}")
+        return c.get("dealStatus") == "ACCEPTED"
 
     def quote(self, epic: str) -> dict | None:
         """Bid and offer read just before an order (None if unreadable; the order still goes)."""
@@ -605,6 +691,13 @@ class Executor:
             print(f"  {name}: no new position: the portfolio halt is on ({PORTFOLIO_HALT}). Exits still go through; "
                   "delete that file to resume.")
             steps = [s for s in steps if not adds_risk(s)]
+        age = rules.get("_quote_age_s")
+        if any(s[0] == "OPEN" for s in steps) and age is not None and age > MAX_QUOTE_AGE_S:
+            why = f"Capital.com's {epic} price is {age:.0f} s old (limit {MAX_QUOTE_AGE_S:g} s)"
+            steps = [s for s in steps if s[0] == "CLOSE"]
+            if not steps:
+                raise CapitalError(f"{why}: nothing is opened on it.")      # the phone looks again
+            print(f"  {name}: no new position: {why}. Exits still go through.")
         if any(adds_risk(s) for s in steps):
             day = self.daily_result()
             if day["hit"]:
@@ -697,23 +790,27 @@ class Executor:
         order is blocked until the user checks."""
         side = direction if kind == "OPEN" else ("SELL" if direction == "BUY" else "BUY")
         q = self.quote(epic)
+        flag, order = self.state_dir / "UNCONFIRMED", {
+            "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "strategy": name, "epic": epic,
+            "action": kind, "direction": direction, "size": size, "deal_id": deal_id, "stop_pts": stop_pts,
+            "deals": self._deals.get(epic, [])}
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        flag.write_text(json.dumps(order))              # before sending: the app can be killed while it waits
         sent, t0 = time.time(), time.perf_counter()
         try:
             c = (self.api.close_position(deal_id) if kind == "CLOSE"
                  else self.api.open_position(epic, direction, size, stop_distance=stop_pts, profit_distance=tp_pts))
         except Exception as e:                        # outcome unknown: block every order until the user checks
-            self.state_dir.mkdir(parents=True, exist_ok=True)
-            (self.state_dir / "UNCONFIRMED").write_text(json.dumps(
-                {"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "strategy": name, "epic": epic,
-                 "action": kind, "direction": direction, "size": size, "error": f"{type(e).__name__}: {e}"}))
+            flag.write_text(json.dumps({**order, "error": f"{type(e).__name__}: {e}"}))
             self._log({"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                        "error": f"{type(e).__name__}: {e}"})
-            print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until you check Capital.com "
-                  f"and delete {self.state_dir / 'UNCONFIRMED'}.")
+            print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until the account shows what happened "
+                  f"(BestBot looks after {SETTLE_UNKNOWN_S:.0f} s), or you delete {flag}.")
             self.alert("BestBot: order outcome unknown", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
-                       f"Every order is blocked until you check your positions on Capital.com and delete "
-                       f"{self.state_dir / 'UNCONFIRMED'}.")
+                       "Every order is blocked until BestBot has read from your account what happened. Check your "
+                       "positions on Capital.com too.")
             return None
+        flag.unlink(missing_ok=True)
         ms = (time.perf_counter() - t0) * 1000.0
         row = {"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                "dealReference": c.get("dealReference"), "dealStatus": c.get("dealStatus"), "dealId": c.get("dealId"),
@@ -801,6 +898,7 @@ class Executor:
         if bid is None or offer is None or snap.get("marketStatus") != "TRADEABLE":
             raise CapitalError(f"{epic} is not tradeable right now.")
         rules["_bid"], rules["_offer"] = float(bid), float(offer)       # the spread counts in the worst-case loss
+        rules["_quote_age_s"] = quote_age(snap, getattr(self.api, "server_time", None))
         return rules, (float(bid) + float(offer)) / 2
 
 
