@@ -13,14 +13,15 @@
   "13:30",
   "14:00",
   "14:30",
-  "15:00"
+  "15:00",
+  "15:30"
  ],
  "us_pos": 0,
  "us_close_sent": false,
  "us_info_sent": true,
  "us_entry_bar": null,
  "us_entry_sigma": null,
- "us_last_bar": 330,
+ "us_last_bar": 360,
  "archive_day": "2026-12-22",
  "us_model_pnl": 0.0,
  "us_halted": false,
@@ -30,7 +31,9 @@
  "alt_XRP-USD_checked": "2026-12-23",
  "health_warned": [],
  "summary_day": "2026-12-22",
- "events_sent": {},
+ "events_sent": {
+  "holiday 2026-12-25": "too small"
+ },
  "dq_warned": {
   "Bitcoin": "2026-12-14",
   "Ether": "2026-12-14",
