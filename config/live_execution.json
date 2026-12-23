@@ -1,0 +1,17 @@
+{
+ "enabled": false,
+ "mode": "live",
+ "epics": {"bitcoin": "BTCUSD", "us100": "US100"},
+ "auto_trade": false,
+ "auto_exit": false,
+ "max_order_usd": 35,
+ "max_total_usd": 50,
+ "max_trade_risk_usd": 0.5,
+ "max_btc_stress_loss_usd": 5,
+ "daily_loss_stop": 1,
+ "rebalance_min_usd": 5,
+ "confirm_timeout_s": 60,
+ "stop_slippage_bp": 5,
+ "fx_fee_pct": 0,
+ "_help": "Real-money settings for a $25 account, OFF until you change enabled to true. Used only with --live-config, and never by the phone app, the hosted bot or the usual menu, which keep their own settings. Real orders also need the typed phrase I UNDERSTAND THE RISK, the Windows variable QTR_ENABLE_LIVE_TRADING, and your YES on every order (auto_trade and auto_exit are false). See LIVE_EXECUTION.md."
+}

@@ -1,0 +1,219 @@
+"""Is everything in place for orders on Capital.com? (2026-12-23)
+
+`capital --ready` only reads: login, account, leverage, both markets' rules, prices, sizes, margin and stops, open
+positions, blocks, history, and how fast the server answers. Every line is OK, NOTE or STOP; it never sends an order.
+
+`capital --test-order us100` runs the same checks, asks for a typed YES (whatever auto_trade says), opens the smallest
+position with its stop-loss and take-profit, reads it back, closes it, and reports each step's time and price. It works
+on the demo account and, with the real-money switches, on the real one. LIVE_EXECUTION.md explains both.
+"""
+from __future__ import annotations
+
+import time
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+
+from bot import capital_com as CC
+
+STOP_FRAC = {"us100": 0.004, "bitcoin": None}   # about the live rule's usual stop (median 0.4%); bitcoin has none
+READS = 10
+
+
+def value(rule) -> float:
+    return float((rule or {}).get("value") or 0.0)
+
+
+def check(api, cfg: dict, plan: dict, state=CC.STATE) -> list[tuple[str, str]]:
+    """[(OK / NOTE / STOP, sentence)]. plan: bestbot_core.live.settings(). Reads only."""
+    out: list[tuple[str, str]] = []
+    add = lambda level, text: out.append((level, text))
+    try:
+        api.login()
+    except CC.CapitalError as e:
+        return [("STOP", f"Login: {e}")]
+    add("OK", f"Login accepted by the {api.env_name} server.")
+
+    accs = api.accounts()
+    acc = next((a for a in accs if a.get("preferred")), accs[0] if accs else None)
+    if acc is None:
+        return out + [("STOP", "Capital.com shows no account.")]
+    bal, cur = acc.get("balance") or {}, acc.get("currency")
+    equity, free = float(bal.get("balance") or 0) + float(bal.get("profitLoss") or 0), float(bal.get("available") or 0)
+    add("OK" if acc.get("status", "ENABLED") == "ENABLED" else "STOP",
+        f"Account status {acc.get('status', 'not given')}: {equity:,.2f} {cur}, {free:,.2f} available.")
+    if cur not in (None, "USD") and not float(cfg.get("fx_fee_pct") or 0):
+        add("NOTE", f"The account is in {cur}: Capital.com may add a conversion fee on every result. Set fx_fee_pct.")
+    if abs(plan["account_usd"] - equity) > 0.2 * max(equity, 1e-9):
+        add("NOTE", f"BestBot plans with ${plan['account_usd']:,.2f} (account_usd) but the account holds {equity:,.2f}.")
+    for key, most in (("daily_loss_stop", 0.10), ("max_trade_risk_usd", 0.03)):
+        lim = float(cfg.get(key) or 0)
+        if not lim or lim > most * equity:
+            add("NOTE", f"{key} is {lim:g}, {lim / equity:.0%} of the account." if lim and equity > 0 else f"{key} is off.")
+
+    try:
+        pref = api.preferences()
+        lev = {k: (v or {}).get("current") for k, v in (pref.get("leverages") or {}).items()}
+        crypto, index = lev.get("CRYPTOCURRENCIES"), lev.get("INDICES")
+        add("OK" if crypto == plan["lev_btc"] else "NOTE", f"Crypto leverage on the account: {crypto}:1 "
+            f"(BestBot plans {plan['lev_btc']}:1; above 1:1 each night costs a fee).")
+        add("OK" if index and index >= plan["lev_us"] else "NOTE",
+            f"Index leverage on the account: {index}:1 (BestBot plans {plan['lev_us']}:1). It sets the margin, not the "
+            "position's size, which BestBot's own limits set.")
+        if pref.get("hedgingMode"):
+            add("NOTE", "Hedging mode is on: an opposite order would open a second position instead of closing.")
+    except CC.CapitalError as e:
+        add("NOTE", f"Account settings unreadable: {e}")
+
+    for key in ("us100", "bitcoin"):
+        market(api, cfg, plan, key, equity, free, add)
+
+    now = datetime.now(timezone.utc)
+    pos = api.positions()
+    add("OK", f"Open positions read: {len(pos)}.")
+    for p in pos:
+        m, q = p.get("market") or {}, p.get("position") or {}
+        risk, text = CC.position_risk(q, m, cfg)
+        add("NOTE" if risk is None or "ABOVE" in text else "OK", f"{m.get('epic')} {q.get('direction')} {q.get('size')}: {text}.")
+    fmt = "%Y-%m-%dT%H:%M:%S"
+    try:
+        start, end = (now - timedelta(hours=23)).strftime(fmt), now.strftime(fmt)
+        acts = api.request("GET", "/api/v1/history/activity", params={"from": start, "to": end}).get("activities", [])
+        api.transactions(start, end)
+        add("OK", f"History readable: {len(acts)} account events in the last 23 hours. Orders can be reconciled.")
+    except CC.CapitalError as e:
+        add("STOP", f"History unreadable, so an unanswered or double order couldn't be recognized: {e}")
+    for f, what in ((state / "KILL", "the kill switch"), (state / "UNCONFIRMED", "an order without a known outcome"),
+                    (CC.PORTFOLIO_HALT, "the portfolio halt")):
+        if f.exists():
+            add("STOP", f"New orders are blocked by {what} ({f}).")
+    return out
+
+
+def market(api, cfg: dict, plan: dict, key: str, equity: float, free: float, add) -> None:
+    """One market: open, its price, its spread, the smallest order's cost, margin and worst case, the stop distance."""
+    epic, frac = (cfg.get("epics") or {}).get(key), STOP_FRAC[key]
+    if not epic:
+        return add("STOP", f"{key}: no market code under \"epics\".")
+    try:
+        ms = []
+        for _ in range(READS):
+            t0 = time.perf_counter()
+            m = api.market(epic)
+            ms.append((time.perf_counter() - t0) * 1000)
+    except CC.CapitalError as e:
+        return add("STOP", f"{epic}: {e}")
+    ins, snap = m.get("instrument") or {}, m.get("snapshot") or {}
+    rules = {**(m.get("dealingRules") or {}), "_decimals": snap.get("decimalPlacesFactor")}
+    add("OK", f"{epic} is \"{ins.get('name')}\", priced in {ins.get('currency')}. {READS} price reads: median "
+              f"{np.median(ms):.0f} ms, 95th percentile {np.percentile(ms, 95):.0f} ms, worst {max(ms):.0f} ms.")
+    if snap.get("bid") is None or snap.get("offer") is None or snap.get("marketStatus") != "TRADEABLE":
+        return add("STOP", f"{epic} can't be traded right now (status {snap.get('marketStatus')}).")
+    bid, offer, lot = float(snap["bid"]), float(snap["offer"]), float(ins.get("lotSize") or 1.0)
+    mid = (bid + offer) / 2
+    spread, limit = (offer - bid) / mid * 1e4, float(plan["max_spread_bp"][key])
+    add("OK" if spread <= limit else "STOP", f"{epic} spread {spread:.2f} bp (limit {limit:g} bp).")
+    age = CC.quote_age(snap, getattr(api, "server_time", None))
+    if age is None or age > CC.MAX_QUOTE_AGE_S:
+        add("NOTE" if age is None else "STOP", f"{epic} price age: {'not given' if age is None else f'{age:.0f} s'}.")
+    smallest, want = value(rules.get("minDealSize")), min(plan["us100_usd" if key == "us100" else "btc_usd"],
+                                                          float(cfg["max_order_usd"]))
+    cost, size = smallest * lot * mid, CC.round_size(want / (lot * mid), rules)
+    add("OK" if size else "STOP", f"{epic} smallest order {smallest:g} (${cost:,.2f}); BestBot's own size today "
+        + (f"{size:g} (${size * lot * mid:,.2f})." if size else f"${want:,.2f} is below it: no order would go out."))
+    if ins.get("marginFactor") and ins.get("marginFactorUnit", "PERCENTAGE") == "PERCENTAGE":
+        need = max(size, smallest) * lot * mid * float(ins["marginFactor"]) / 100
+        add("OK" if need <= free else "STOP", f"{epic} margin ${need:,.2f} ({ins['marginFactor']:g}%), {free:,.2f} available.")
+    else:
+        add("NOTE", f"{epic} margin isn't given as a percentage: read it on the deal ticket.")
+    if frac:
+        pts, widened = CC.stop_distance(frac, mid, rules)
+        risk = CC.stop_risk_usd(smallest, lot, pts, offer - bid, mid, cfg)
+        cap = float(cfg.get("max_trade_risk_usd") or 0)
+        add("NOTE" if widened else "OK", f"{epic} closest stop allowed is {value(rules.get('minStopOrProfitDistance')):g} "
+            f"{(rules.get('minStopOrProfitDistance') or {}).get('unit', '')}; a usual stop of {frac:.1%} is {pts:g} points"
+            f"{', widened by that rule' if widened else ''}.")
+    else:
+        risk, cap = CC.stress_loss_usd(smallest, lot, mid, offer - bid, cfg), float(cfg.get("max_btc_stress_loss_usd") or 0)
+    add("OK" if not cap or risk <= cap else "STOP", f"{epic} worst case of the smallest order: ${risk:,.2f}"
+        f"{f' ({risk / equity:.1%} of the account)' if equity > 0 else ''}, limit ${cap:,.2f}.")
+
+
+def test_order(ex: CC.Executor, key: str, wait_s: float = 5.0) -> dict:
+    """The smallest position, opened after a typed YES and closed again. Returns what each step showed."""
+    epic = ex.cfg["epics"][key]
+    if ex.holdings(epic)[1]:
+        raise SystemExit(f"{epic} already has an open position: the test would mix with it. Nothing was sent.")
+    rules, price = ex.rules(epic)
+    frac = STOP_FRAC[key]
+    print("  The YES below covers both orders: the opening one, and the close about "
+          f"{wait_s:g} seconds later. Expected cost: about the spread, twice the slippage, and any conversion fee.")
+    done = ex.target("Order test", epic, value(rules.get("minDealSize")), price, rules, "order test you asked for",
+                     stop_frac=frac, profit_frac=3 * frac if frac else None)
+    if not done or done[0].get("state") not in ("filled", "partly filled", "accepted"):
+        return {"opened": done[0] if done else None, "closed": None, "left_open": len(ex.holdings(epic)[1])}
+    time.sleep(wait_s)
+    if done[0].get("position_id"):                  # only the position this test opened
+        ex.close_deal("Order test", epic, done[0]["position_id"], "end of the order test")
+    closed = [r for r in ex.sent if r["action"] == "CLOSE"]
+    return {"opened": done[0], "closed": closed[-1] if closed else None, "left_open": len(ex.holdings(epic)[1])}
+
+
+def tell(result: dict) -> list[str]:
+    """The test's result in words: what was sent, what Capital.com answered, and what it cost."""
+    o, c = result["opened"], result["closed"]
+    open_now = ["STILL OPEN: close it in the Capital.com app now."] if result["left_open"] else []
+    if o is None:
+        return open_now or ["No position was opened. The lines above say why."]
+    out = []
+    for name, r in (("Opening order", o), ("Closing order", c)):
+        if r is None:
+            out.append(f"{name}: none was confirmed.")
+            continue
+        out.append(f"{name}: {CC.outcome(r)}; confirmed {r['latency_ms']} ms after sending"
+                   + (f"; {r['slippage_bp']:+.2f} bp against the price read just before" if "slippage_bp" in r else "") + ".")
+    if "stop_check" in o:
+        out.append(f"Stop-loss read back from the position: {o['stop_check']} (level {o.get('stopLevel')}); take-profit: "
+                   f"{o.get('tp_check', 'not asked')}.")
+    if c and o.get("level") is not None and c.get("level") is not None:
+        move = (float(c["level"]) - float(o["level"])) * float(c["size"]) * (1 if o["direction"] == "BUY" else -1)
+        out.append(f"Result between the two fills: ${move:+.4f}, before any conversion fee.")
+    return out + (open_now or ["Reconciled: Capital.com shows no position left on this market."])
+
+
+def main(cfg: dict, live_flag: bool, key: str | None = None) -> bool:
+    from bestbot_core import live
+    try:
+        env, off = CC.environment(cfg, live_flag), ""
+    except CC.LiveNotAuthorized as e:
+        if key:
+            raise
+        env, off = "live", f"Real orders are off, as they should be until you decide: {e}."     # reading is allowed
+    api = CC.CapitalCom(env)
+    print(f"Readiness for orders on the {api.env_name.upper()} server. This check sends no order.{' ' + off if off else ''}")
+    lines = check(api, cfg, live.settings())
+    for level, text in lines:
+        print(f"  {level:4s} {text}")
+    stops = sum(level == "STOP" for level, _ in lines)
+    print(f"  Result: {'NOT READY, ' + str(stops) + ' to fix' if stops else 'ready'}.")
+    if not key:
+        return not stops
+    if stops:
+        raise SystemExit("The order test needs every STOP fixed first. Nothing was sent.")
+    ex = Recorder(api, {**cfg, "auto_trade": False, "auto_exit": False, "rebalance_min_usd": 0.0})
+    for text in tell(test_order(ex, key)):
+        print("  " + text)
+    return True
+
+
+class Recorder(CC.Executor):
+    """The normal Executor, which also keeps its order rows for the test's report."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.sent: list[dict] = []
+
+    def _log(self, row: dict):
+        super()._log(row)
+        if "state" in row and "action" in row:
+            self.sent.append(row)

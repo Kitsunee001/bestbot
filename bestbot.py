@@ -7,7 +7,9 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   paper      paper results of every profile since 2026-12-07 (saves the latest minute bars first)
   report     the backtest report: leverage, optimization, risk (BACKTEST_REPORT.md)
   settings   your profile, account size and position sizes
-  capital    Capital.com connection status (reads only, never orders)
+  capital    Capital.com connection status (reads only, never orders). --ready checks everything an order needs, also
+             without orders; --test-order us100 opens the smallest position after your YES, measures it and closes it.
+             --live-config uses the separate real-money settings (config/live_execution.json, off): LIVE_EXECUTION.md
   background run the live signals in the background on this PC (alerts only; survives closing the window)
   status     is the background copy running? Its latest log lines
   stop       stop the background copy cleanly
@@ -73,12 +75,13 @@ def _for_the_packager():
 def live_flag(args: list[str]) -> list[str]:
     """With "mode": "live" in config/capital.json, the --i-understand-live-risk switch is typed each time."""
     import json
-    p = Path("config") / "capital.json"
+    from bot import capital_com as CC
+    p = CC.CONFIG
     if "--i-understand-live-risk" in args or not p.exists() or json.loads(p.read_text()).get("mode") != "live":
         return args
     if not sys.stdin or not sys.stdin.isatty():
         return args
-    print('config/capital.json is set to "mode": "live" (REAL MONEY).')
+    print(f'config/{p.name} is set to "mode": "live" (REAL MONEY).')
     typed = input(f"Type {LIVE_PHRASE} to switch on real-money mode for this session (anything else cancels): ")
     return args + ["--i-understand-live-risk"] if typed.strip() == LIVE_PHRASE else args
 
@@ -185,6 +188,11 @@ def cmd_stop(args):
 
 def run(cmd: str, args: list[str]) -> int:
     try:
+        if "--live-config" in args:                     # the separate real-money settings, for this command only
+            if cmd not in ("capital", "execute"):
+                raise SystemExit("--live-config goes with 'capital' or 'execute' only.")
+            from bot import capital_com as CC
+            args, CC.CONFIG = [a for a in args if a != "--live-config"], CC.LIVE_CONFIG
         if cmd == "alerts":
             from bestbot_core import live
             live.run(args)

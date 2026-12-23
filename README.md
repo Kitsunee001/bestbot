@@ -131,6 +131,8 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
   - orders are capped at $25 each and $50 in total until you raise `max_order_usd` and `max_total_usd`.
 
 ## Real money on Capital.com
+**Check, order test and separate real-money settings (off):** `LIVE_EXECUTION.md` (2026-12-23).
+
 1. **Create an API key** in Capital.com (*Settings → API integrations*). Save it as three Windows user environment variables: `CAPITAL_API_KEY`, `CAPITAL_IDENTIFIER` and `CAPITAL_API_PASSWORD`. Never share them.
 2. **Find the market codes:** run `BestBot.exe capital --find "US Tech 100"` and `BestBot.exe capital --find Bitcoin`. Put them under `"epics"` in `config\capital.json`.
 3. **Set leverage in your Capital.com account** to match your profile. The bot never changes account settings.

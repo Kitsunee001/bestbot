@@ -60,6 +60,8 @@ LIVE-TRADING SAFEGUARDS (2026-12-07, user request), all settings in config/capit
 
   python -m bot.capital_com --status                 # connect, show accounts, settings, open positions and their
                                                      # worst-case losses (no orders)
+  python -m bot.capital_com --ready                  # is everything in place for orders? (no orders)
+  python -m bot.capital_com --test-order us100       # opens the smallest position after your YES, measures, closes it
   python -m bot.capital_com --find "US Tech 100"     # find the epic of a market and its dealing rules
 """
 from __future__ import annotations
@@ -81,6 +83,7 @@ from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "capital.json"
+LIVE_CONFIG = ROOT / "config" / "live_execution.json"     # the separate real-money settings: only with --live-config
 STATE = ROOT / "state" / "capital"
 PORTFOLIO_HALT = ROOT / "state" / "portfolio_halt.json"   # BestBot's portfolio halt (bestbot_core/portfolio_risk.py)
 ORDER_LOG = ROOT / "logs" / "capital" / "orders.jsonl"
@@ -119,6 +122,12 @@ class LiveNotAuthorized(RuntimeError):
     pass
 
 
+def opened_deal(c: dict) -> str | None:
+    """The position an opening order's confirmation names."""
+    return next((a.get("dealId") for a in (c.get("affectedDeals") or []) if a.get("status") == "OPENED"),
+                None) or c.get("dealId")
+
+
 def order_state(c: dict, size: float | None = None) -> str:
     """What Capital.com's confirmation proves about an order: "rejected", "filled", "partly filled", or "accepted" when
     it gives no fill price. An order it never took is "refused"; one without an answer is "unknown" (_send)."""
@@ -130,7 +139,8 @@ def order_state(c: dict, size: float | None = None) -> str:
     return "partly filled" if size and got is not None and float(got) < size - 1e-9 else "filled"
 
 
-def load_config(path: Path = CONFIG) -> dict:
+def load_config(path: Path | None = None) -> dict:
+    path = path or CONFIG
     cfg = json.loads(json.dumps(DEFAULTS))
     if path.exists():
         user = json.loads(path.read_text())
@@ -140,12 +150,14 @@ def load_config(path: Path = CONFIG) -> dict:
 
 
 def environment(cfg: dict, cli_live_flag: bool, env=os.environ) -> str:
-    """'demo', or 'live' only when all three switches are on."""
+    """'demo', or 'live' only when all three switches are on (and "enabled", in the separate real-money settings)."""
     mode = cfg.get("mode", "demo")
     if mode == "demo":
         return "demo"
     if mode != "live":
         raise LiveNotAuthorized(f'config mode must be "demo" or "live", not {mode!r}')
+    if cfg.get("enabled", True) is not True:
+        raise LiveNotAuthorized('these real-money settings are off: "enabled" isn\'t true in config/live_execution.json')
     missing = [name for name, ok in (("the CLI flag --i-understand-live-risk", cli_live_flag),
                                      (f"{LIVE_ENV_VAR}={LIVE_ENV_VALUE}", env.get(LIVE_ENV_VAR) == LIVE_ENV_VALUE)) if not ok]
     if missing:
@@ -873,6 +885,7 @@ class Executor:
                **({"reject_reason": c.get("rejectReason") or c.get("reason")}
                   if c.get("rejectReason") or c.get("reason") else {}),
                "level": c.get("level"), "mid": mid, "reason": reason, "broker_time": c.get("date"),
+               **({"position_id": opened_deal(c)} if kind == "OPEN" else {}),
                **execution_fields(side, q, c.get("level"), size, lot, mid, decided, sent, ms),
                **({"stopDistance": stop_pts} if stop_pts else {}), **({"profitDistance": tp_pts} if tp_pts else {})}
         return row, c
@@ -882,8 +895,7 @@ class Executor:
         """Reads back the stop-loss resting on a new position and checks its worst case against the limit; with
         tp_pts, also the take-profit (2026-12-14): "ok", "missing", "differs" (more than 5% of its distance away) or
         "unread". The confirmation doesn't carry these levels, so the position itself is read."""
-        deal = next((a.get("dealId") for a in (c.get("affectedDeals") or []) if a.get("status") == "OPENED"),
-                    None) or c.get("dealId")
+        deal = opened_deal(c)
         sign = 1.0 if direction == "BUY" else -1.0
         fill = float(c.get("level") or mid)
         out = {"position_id": deal}
@@ -1006,9 +1018,15 @@ def main(argv=None):
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--status", action="store_true", help="accounts, settings and open positions (no orders)")
     g.add_argument("--find", metavar="NAME", help="search markets by name (shows epics and dealing rules)")
+    g.add_argument("--ready", action="store_true", help="checks everything an order needs (no orders)")
+    g.add_argument("--test-order", metavar="MARKET", choices=("us100", "bitcoin"),
+                   help="open the smallest position after your typed YES, measure it, close it")
     ap.add_argument("--i-understand-live-risk", action="store_true", dest="live_flag")
     a = ap.parse_args(argv)
     cfg = load_config()
+    if a.ready or a.test_order:
+        from bot import live_ready
+        return live_ready.main(cfg, a.live_flag, a.test_order)
     api = CapitalCom(environment(cfg, a.live_flag))
     api.login()
     print(f"Connected to the Capital.com {api.env_name.upper()} server. No order is placed by this command.")
