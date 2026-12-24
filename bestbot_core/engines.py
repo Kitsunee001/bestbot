@@ -12,8 +12,8 @@ BITCOIN LONG-ONLY TREND: the crypto tracker's version B, holding share s of the 
   close.
   - At leverage L the notional is L x s x equity, resized at each close. Costs: 10 bp per side on every notional
     change.
-  - For L > 1, Capital.com's overnight fee is charged on the full notional: (13-week T-bill + 4%) / 360 per night.
-    This is a lower bound for crypto.
+  - For L > 1, Capital.com's overnight fee is charged on the full notional: 0.06164% a night. Until 2026-12-23 this
+    was (13-week T-bill + 4%) / 360, about a third of the real fee, so older leveraged results are too good.
   - Margin stop-out at a 50% margin level. With margin s x equity, it triggers when the price falls (1 - 0.5 s) /
     (L s) from the previous close. It fills there, or at the open if the price gapped through, checked on the day's
     low. After a stop-out the sleeve is flat until the next close, then follows the rule again.
@@ -29,10 +29,12 @@ import numpy as np
 import pandas as pd
 
 from bot import crypto_trend_paper as CT
+from qtr import intraday as I
 
 ROOT = Path(__file__).resolve().parents[1]
 STOPS_FILE = ROOT / "research" / "stops" / "01_stops_targets.py"
-US_COST, US_SLIP, BTC_COST, FEE_SPREAD = 1e-4, 1e-4, 10e-4, 0.04
+US_COST, US_SLIP, BTC_COST = 1e-4, 1e-4, 10e-4
+BTC_FEE_NIGHT = 0.0006164                       # Capital.com, long, a night, on leveraged crypto; 1:1 is exempt
 _E = None
 
 
@@ -48,6 +50,37 @@ def research_stops():
 
 
 # =============================================================================== US Tech 100
+def true_prev(d, raw, qqq):
+    """(previous closes, how many changed). The panel leaves out early closes, so the close before the next morning is
+    a session older than the one the live feed sees. QQQ's own move carries the panel's close to the right session
+    (2026-12-23: 67 mornings, 15 days with another result). raw: the panel before its quality filter."""
+    q = qqq[qqq > 0].dropna()
+    pc, n = np.array(d.prev_close, float), 0
+    before = pd.Series(pd.DatetimeIndex(raw.dates)[:-1], index=pd.DatetimeIndex(raw.dates)[1:])   # the panel's previous session
+    for i, day in enumerate(pd.DatetimeIndex(d.dates)):
+        if day not in before.index or not np.isfinite(pc[i]):
+            continue
+        j = q.index.searchsorted(day) - 1
+        if j < 0 or before[day] not in q.index or q.index[j] == before[day]:
+            continue
+        pc[i] *= q.iloc[j] / q[before[day]]
+        n += 1
+    return pc, n
+
+
+def us_panel():
+    """The US Tech 100 minute sessions every backtest uses, with the previous close the live feed would have seen."""
+    raw = I.load_histdata("NSXUSD")
+    d, _ = I.quality_filter(raw)
+    f = ROOT / "data" / "raw" / "yahoo_QQQ.csv"
+    if not f.exists():
+        print("data/raw/yahoo_QQQ.csv is missing: mornings after half days keep a previous close that is a session old.")
+        return d
+    y = pd.read_csv(f, index_col=0, parse_dates=True)
+    d.prev_close = true_prev(d, raw, y["raw_close"] if "raw_close" in y else y["close"])[0]
+    return d
+
+
 def us_inputs(d, lookback: int = 14):
     return research_stops().a_inputs(d, lookback)
 
@@ -204,9 +237,10 @@ def btc_inputs(forward: pd.DataFrame | None = None):
     return df, b
 
 
-def btc_daily(df: pd.DataFrame, leverage: float = 1.0, cost: float = BTC_COST, fee_spread: float = FEE_SPREAD,
+def btc_daily(df: pd.DataFrame, leverage: float = 1.0, cost: float = BTC_COST, fee_spread: float | None = None,
               with_held: bool = False):
-    """Daily return of the bitcoin sleeve at a leverage (and, if asked, the share held each day after stop-outs)."""
+    """fee_spread: None = Capital.com's fee; a number = the old (T-bill + fee_spread) / 360 a night.
+    Daily return of the bitcoin sleeve at a leverage (and, if asked, the share held each day after stop-outs)."""
     O, H, Lo, C, s, rf = (df[c].to_numpy(float) for c in ("O", "H", "L", "C", "share", "rf"))
     T, lev = len(C), float(leverage)
     nights = np.r_[1.0, np.diff(df.index.values).astype("timedelta64[D]").astype(float)]
@@ -218,7 +252,8 @@ def btc_daily(df: pd.DataFrame, leverage: float = 1.0, cost: float = BTC_COST, f
         ret = -cost * lev * abs(h - held_prev)
         held_after = h
         if h > 0:
-            fee = lev * h * (rf[t] + fee_spread) / 360.0 * nights[t] if lev > 1 else 0.0
+            night = BTC_FEE_NIGHT if fee_spread is None else (rf[t] + fee_spread) / 360.0
+            fee = lev * h * night * nights[t] if lev > 1 else 0.0
             drop = (1 - 0.5 * h) / (lev * h)           # margin level falls to 50%
             lvl = C[t - 1] * (1 - drop)
             if lev > 1 and O[t] <= lvl:

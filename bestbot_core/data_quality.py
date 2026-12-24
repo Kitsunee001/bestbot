@@ -170,7 +170,8 @@ def wrap(A, s: dict) -> None:
                               lambda: altcoins.coin_prices(coin, refresh=False)[0]["close"], coinbase_close(coin),
                               ref)(coin)
 
-    alt_pass = altcoins.make_pass(s, target_fn=coin_target) if s.get("alt_usd") else None
+    # A: the hosted copy publishes these targets for the phone. Left out until 2026-12-23, so none ever got there.
+    alt_pass = altcoins.make_pass(s, target_fn=coin_target, A=A) if s.get("alt_usd") else None
     btc_pass = _orig(A, "btc_pass")
 
     def guarded_btc(st, out, usd, now_utc, force=False, ex=None):

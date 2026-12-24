@@ -94,6 +94,7 @@ class Broker:
 
     def close_position(self, deal_id):
         self.closed.append(deal_id)
+        self.held = [h for h in self.held if h[1] != deal_id]       # as at the broker: a closed deal is gone
         return {"dealStatus": "ACCEPTED", "dealReference": "c_1", "dealId": deal_id, "level": 24999.0}
 
     def position(self, deal_id):
@@ -457,10 +458,10 @@ def test_auto_trade_sends_without_asking_and_reports_every_order(tmp_path):
     ex.target("US Tech 100 momentum", "US100", 0.001, 25000.0, dict(RULES), "entry", stop_frac=0.005,
               profit_frac=0.015)
     assert asked == [] and len(broker.opened) == 1                         # no typed YES needed
-    assert alerts[-1][0] == "BestBot bought 0.001 US100" and "stop-loss at 24876" in alerts[-1][1]
+    assert alerts[-1][0] == "BestBot bought 0.001 US100 (demo, not real money)" and "stop-loss at 24876" in alerts[-1][1]
     broker.held = [("US100", "D1", "BUY", 0.001)]
     ex.target("US Tech 100 momentum", "US100", 0.0, 25000.0, dict(RULES), "exit")
-    assert broker.closed == ["D1"] and alerts[-1][0] == "BestBot closed your long 0.001 US100"
+    assert broker.closed == ["D1"] and alerts[-1][0] == "BestBot closed your long 0.001 US100 (demo, not real money)"
 
     off, asked2, alerts2 = executor(tmp_path / "off", Broker(), ask=False)   # switch off: asks, and "no" sends nothing
     off.target("US Tech 100 momentum", "US100", 0.001, 25000.0, dict(RULES), "entry", stop_frac=0.005)
@@ -475,3 +476,16 @@ def test_auto_trade_alerts_when_an_order_outcome_is_unknown(tmp_path):
     ex, _, alerts = executor(tmp_path, Down(), ask=False, auto_trade=True)
     ex.target("Bitcoin trend", "BTCUSD", 0.0002, 43000.0, dict(BTC_RULES), "target 100%")
     assert alerts[-1][0] == "BestBot: order outcome unknown" and (tmp_path / "s" / "UNCONFIRMED").exists()
+
+
+def test_ether_and_xrp_get_the_worst_day_cap_with_their_own_worst_days(tmp_path):
+    """2026-12-18: the phone trades ether and XRP like bitcoin, without a stop-loss, under max_btc_stress_loss_usd."""
+    broker = Broker()
+    ex, asked, _ = executor(tmp_path, broker, epics={"bitcoin": "BTCUSD", "us100": "US100", "XRP-USD": "XRPUSD"},
+                            max_btc_stress_loss_usd=20000.0, max_order_usd=1e6, max_total_usd=1e6)
+    rules = {"minDealSize": {"value": 1}, "minSizeIncrement": {"value": 1}, "_lotSize": 1.0, "_bid": 24999.0,
+             "_offer": 25001.0}
+    ex.target("XRP trend", "XRPUSD", 3.0, 25000.0, dict(rules), "target 100%")
+    assert broker.opened[-1]["size"] == 1                                  # one unit loses about $13,750 at -55%
+    assert "worst day (-55%)" in asked[-1] and "XRP" in asked[-1]
+    assert ex.target("Ether trend", "ETHUSD", 1.0, 25000.0, dict(rules), "target") == []   # no epic set: no order

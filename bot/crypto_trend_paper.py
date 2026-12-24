@@ -195,7 +195,7 @@ def stats(r: pd.Series) -> dict:
     w = (1 + r).cumprod()
     sd = r.std()
     out = {"days": int(len(r)), "return": float(w.iloc[-1] - 1) if len(r) else 0.0,
-           "max_drawdown": float((w / w.cummax() - 1).min()) if len(r) else 0.0}
+           "max_drawdown": float((w / w.cummax().clip(lower=1.0) - 1).min()) if len(r) else 0.0}
     if len(r) >= 20 and sd > 0:
         out["sharpe"] = float(r.mean() / sd * np.sqrt(PPY))
         out["t"] = out["sharpe"] * np.sqrt(len(r) / PPY)

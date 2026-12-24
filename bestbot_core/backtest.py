@@ -56,7 +56,6 @@ sys.path.insert(0, str(ROOT))
 from bestbot_core import engines as EN
 from bestbot_core import portfolio as PF
 from bot import crypto_trend_paper as CT
-from qtr import intraday as I
 from qtr import registry as REG
 
 SPLIT = {"training": ("2015-06-01", "2020-12-31"), "validation": ("2021-01-01", "2022-12-31"),
@@ -74,7 +73,7 @@ PROFILE_FILE = ROOT / "config" / "profiles.json"
 
 def sleeves():
     """Daily returns of every sleeve version on the backtest window."""
-    d, _ = I.quality_filter(I.load_histdata("NSXUSD"))
+    d = EN.us_panel()
     inp = EN.us_inputs(d)
     us = {(lev, stop): PF.window(EN.us_daily(d, inp, lev, stop or None), FIRST, LAST) for lev in LEV_US for stop in STOPS}
     df, _ = EN.btc_inputs(CT.fetch_forward("BTC-USD", refresh=False)[0])
@@ -169,7 +168,7 @@ def write_report(picks, curves, n, distinct, now):
          "- **The signals themselves were not re-tuned.** Re-fitting them on data we've already studied would fit noise.",
          "- **Each profile was chosen on 2015–2020 only,** then checked on 2021–22 and 2023–26.",
          "- **Costs:** 1 bp per side on US Tech 100 and 10 bp on bitcoin, both multiplied by the leverage.",
-         "- **Overnight fee:** Capital.com's fee applies to leveraged bitcoin, on the full position, at (T-bill + 4%) a year.",
+         "- **Overnight fee:** Capital.com's fee applies to leveraged bitcoin, on the full position, at 0.06164% a night.",
          "- **Margin stop-outs:** a position closes when it loses half its margin, watched on minute data for US Tech 100.",
          "",
          "## The profiles",

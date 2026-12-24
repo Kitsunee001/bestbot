@@ -8,7 +8,8 @@ signed in as the repository owner). The hosted run has the Discord webhook, so t
 here trades, and no credential is read or stored: gh keeps its own login.
 
 SLOTS (UTC, the workflow's own times):
-  - weekdays: :05 and :35 of hours 13-20 (US Tech 100 checks; they cover New York's summer and winter hours),
+  - weekdays: :56 and :26 from 13:56 to 20:26 (US Tech 100 checks on time: the run waits for the half hour);
+  - weekdays: :05 and :35 of hours 13-20 (the same checks again if those runs didn't do them, and the coins; they cover New York's summer and winter hours),
     19:45 and 20:45 (the close reminder), 21:30 (after the close: paper results too);
   - every day: 00:25 (bitcoin, ether, XRP after the daily close); weekends also 21:30 (the daily summary).
 A slot is looked at from 10 to 35 minutes after its time (the bot accepts a check up to 45 minutes late). If gh can't
@@ -43,6 +44,9 @@ def slots(day: date) -> list[tuple[datetime, str]]:
     out = [(at(0, 25), "check")]
     if day.weekday() < 5:
         out += [(at(h, m), "check") for h in range(13, 21) for m in (5, 35)]
+        # 4 minutes before each half hour: the run sets up, then waits for the bar (bestbot_core/on_time.py, 2026-12-23).
+        # The :05 / :35 runs stay as the backup.
+        out += [(at(h, m) - timedelta(minutes=4), "ontime") for h in range(14, 21) for m in (0, 30)]
         out += [(at(19, 45), "check"), (at(20, 45), "check"), (at(21, 30), "paper")]
     else:
         out.append((at(21, 30), "check"))       # weekends: the daily summary run (bestbot_core/daily_summary.py)

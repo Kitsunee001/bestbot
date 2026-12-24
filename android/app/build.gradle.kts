@@ -21,8 +21,8 @@ android {
         applicationId = "com.bestbot.phone"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 11
+        versionName = "1.10"
         ndk { abiFilters += listOf("arm64-v8a") }     // phones; x86_64 (emulators) doubled the APK past 30 MB
     }
 
@@ -61,7 +61,7 @@ chaquopy {
 
 // The phone runs the repository's own files: the executor, its package, the follower, and a two-line brokers shim.
 val stagePython by tasks.registering(Sync::class) {
-    from("../../bot") { include("__init__.py", "capital_com.py"); into("bot") }
+    from("../../bot") { include("__init__.py", "capital_com.py", "shared_config.py"); into("bot") }
     from("../../phone") { include("brokers.py"); into("bot") }
     from("../../phone") { include("follower.py") }
     into(layout.buildDirectory.dir("python-src"))

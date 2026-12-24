@@ -6,11 +6,26 @@ YES and three separate switches. This is research, not investment advice.*
 
 ## What it trades
 - **Bitcoin long-only trend:** after each daily close, it holds the share of 9 trend rules that point up.
-- **US Tech 100 intraday momentum:** it enters long or short at 30-minute checks during US hours. It closes everything before 16:00 New York, so there's no overnight fee.
+- **US Tech 100 intraday momentum:** it enters long or short at 30-minute checks during US hours. It closes everything at 15:30 New York since 2026-12-18 (`"us100_exit_time": "15:30"`; it was 16:00), so there's no overnight fee.
   - With `"us100_exits": "bracket"` (the current setting), each trade carries a stop-loss 1 sigma from the entry and a take-profit at 3 times that distance, and exits only at one of them or at the close.
   - **1:3 means risking 1 to aim for 3. It is not a 3x return.** In the backtest, most trades ended at the stop-loss or at the 16:00 close; see menu 10 for the exact shares and the average result per trade.
 
+## How good is it? (December 2026)
+Backtests after costs, with the corrected engine (iterations 45 to 48). They aren't your account's results.
+
+| Since January 2023 | A year | Sharpe | Worst drop |
+|---|---|---|---|
+| All live strategies together (BESTBOT+ below) | +17.9% | 1.14 (90% range 0.12 to 2.04) | −25% |
+| US Tech 100 alone at 1:1, 6 minutes late | +2.9% | 0.57 (90% range −0.33 to 1.45) | −10% |
+
+- **Most of it came in 2023 and 2024.** 2025 lost 14%.
+- **US Tech 100 isn't a proven edge.** Zero is inside its range, and the same rule loses after costs on US 500, Germany 40, Japan 225 and UK 100.
+- **Never quote +17.7% for US Tech 100.** That older figure was another rule: 5:1, instant entry and no gap filter.
+- **No broker results yet.** Real fills, spread and slippage haven't been measured. `python -m bestbot_core.telemetry --orders <order log>` shows them by market, strategy and hour once there are some.
+
 ## Leverage profiles
+**These tables are from 7 December 2026, before the engine was corrected.** They show another rule than the live one, and too low a fee for bitcoin above 1:1. Use the section above.
+
 The profiles were chosen on 2015–2020 data only. See `BACKTEST_REPORT.md` for every period, the risk across start
 dates and each strategy's leverage curve.
 
@@ -31,7 +46,7 @@ The table uses the backtest's costs and the rule's own exits. With Capital.com's
 
 **Before you choose:**
 - **EU retail caps:** retail accounts in the EU allow at most 2:1 on crypto, so the aggressive profile isn't available there.
-- **Overnight fees:** bitcoin above 1:1 pays them every night. Capital.com's published rate is 0.06164% of the position a night, about 22.5% a year (read 2026-12-07). That is well above the backtest's T-bill + 4% assumption, which these figures use. At the published rate, bitcoin at 2:1 made less than at 1:1 in 2023–26 (+18.2% vs +19.9% a year), with more than twice the worst drop (−46% vs −21%). Menu 11 compares the two on paper.
+- **Overnight fees:** bitcoin above 1:1 pays them every night. Capital.com's published rate is 0.06164% of the position a night, about 22.5% a year (read 2026-12-07). These figures were made with a lower fee (T-bill + 4% a year). The engine uses the published rate since 2026-12-23. At the published rate, bitcoin at 2:1 made less than at 1:1 in 2023–26 (+18.2% vs +19.9% a year), with more than twice the worst drop (−46% vs −21%). Menu 11 compares the two on paper.
 
 ## Use it
 Double-click **`dist\BestBot\BestBot.exe`** for the menu:
@@ -39,7 +54,7 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 | Choice | What it does |
 |---|---|
 | 1 | Live trade signals sized by your profile. Keep the window open. |
-| 2 | The same, plus orders on Capital.com that you confirm one by one. With `"auto_trade": true` in `config/capital.json`, orders go out without asking, within your limits, and each one is sent to your phone (bitcoin and US Tech 100 only; Ether, XRP and the event trades stay alerts) |
+| 2 | The same, plus orders on Capital.com that you confirm one by one. With `"auto_trade": true` in `config/capital.json`, orders go out without asking, within your limits, and each one is sent to your phone (bitcoin and US Tech 100 only; the phone app also trades Ether and XRP since 2026-12-18; the event trades stay alerts) |
 | 3 | Paper results of every profile since 2026-12-07 |
 | 4 | The backtest report |
 | 5 | Your settings and position sizes |
@@ -57,10 +72,14 @@ Double-click **`dist\BestBot\BestBot.exe`** for the menu:
 ## BESTBOT+ (live since 2026-12-07, your decision)
 After the review of every strategy that worked (`ALL_STRATEGIES.md`, menu 13), BestBot runs BESTBOT+:
 - **Bitcoin trend:** 45% of the account at 1:1.
-- **Ether and XRP:** 7.5% each, on the same trend rule at 1:1. These are alerts only: you place those trades yourself. BestBot's order safeguards allow only bitcoin without a stop-loss, so no orders are offered for them. Each alert gives the size in Capital.com's minimum steps (0.001 ETH, 1 XRP) and what a repeat of the coin's worst day would cost.
+- **Ether and XRP:** 7.5% each, on the same trend rule at 1:1. Since 2026-12-18 the phone app places these orders (the PC still only alerts), without a stop-loss and under the same worst-day cap as bitcoin. Each alert gives the size in Capital.com's minimum steps (0.001 ETH, 1 XRP) and what a repeat of the coin's worst day would cost.
 - **US Tech 100 brackets:** 40% at 5:1, with the **opening-gap filter**. A trade is alerted only when the day's opening gap points its way by more than 0.12%, which keeps about 60% of trades.
+- **US Tech 100 slow holding: built, switched OFF** (`"slow_us": 0` in `config/bot.json`; your choice of 2026-12-24 is up to 40%). It holds the QQQ fund at 1:1 and holds less when prices swing more: 10% divided by the yearly volatility of the last 20 days, at most 1. It decides once a day at 15:30 New York from closes up to the day before.
+  - It passed iteration 48: better than plain holding for the risk taken on 4 of 5 other indices. It earns the market's normal rise, doesn't predict prices, and adds loss in a falling market.
+  - It is worth it only without an overnight fee, so the phone refuses it unless your leverage for shares is 1:1. It uses only cash the other strategies leave free. The smallest order is 0.01 QQQ (about $7), so at $20 it almost never buys.
+  - Before switching it on: phone app 1.10, QQQ tradable on your account, shares at 1:1, and one night held without a fee.
 
-**Backtest, 2010–26** (in-sample, so paper is the real test):
+**Backtest, 2010–26** (in-sample, and from before the engine was corrected; see "How good is it?"):
 - BESTBOT+: Sharpe 1.59, +29.1% a year, worst drop −19%.
 - The previous setup: Sharpe 1.37, +30.1% a year, worst drop −23%.
 
@@ -118,19 +137,28 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
 - **Leverage setting:** Capital.com's leverage for indices must be 1:1 for the no-fee rule. That would also hold BestBot's US Tech 100 trades in that account to 1:1.
 
 ## Settings
+**One configuration (2026-12-23):** `config/bot.json` on the main branch holds the account size, the strategy settings, the market codes and the limits for the hosted bot, the PC and the phone.
+- The hosted bot publishes it with the orders. The phone app takes its limits from there and never goes above its own built-in ones.
+- The PC compares its copy before opening anything. `BestBot.exe config` shows the differences and `BestBot.exe config --update` takes the shared one.
+- When the copies differ, are damaged, or can't be read, nothing new opens. Closing still works.
+- `config/capital.json` is about one computer only: demo or real money, and automatic orders or not. A limit written there can only lower the shared one.
+- Nothing opens either when the Capital.com account holds over 20% less than `account_usd`.
+
 - **`config\bot.json`:**
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
   - `btc_leverage` (optional): replaces the profile's bitcoin leverage. It's `1` since 2026-12-07; delete the line to use the profile's own;
   - `us100_gap_filter` (optional, off): `true` alerts a US Tech 100 trade only when the opening gap points its way by more than 0.12% (iteration 26a's rule; about 60% of trades kept). It's part of BESTBOT+ in `ALL_STRATEGIES.md`;
   - `portfolio_limits` (optional): the portfolio halt's limits, default `{"daily_loss": 0.07, "week_loss": 0.11, "drawdown": 0.19}` (beyond BESTBOT+'s worst backtest day, week and drop). On a breach, entry alerts are marked HALT and `--execute` refuses orders that add risk, until you delete `state/portfolio_halt.json` (on GitHub for the hosted copy) or run `BestBot halt-reset`. Price data that fails the checks of `bestbot_core/data_quality.py` blocks new trades until it's clean;
-  - `event_alerts` (optional, on): Fed-day, pre-holiday and month-end trade alerts (`bestbot_core/events.py`, iterations 33-34): buy US indices at the close before a scheduled Fed decision or a market holiday (sell the next day), or for the month's last 3 sessions when they trail Treasuries by more than 2% month to date; alerts only, sized from your US Tech 100 money (when every leg is below Capital.com's minimum, the alert says "no trade at your size" and is not pushed); `false` turns them off;
+  - `event_alerts` (optional, on): Fed-day, pre-holiday, month-end and turn-of-the-month trade alerts (`bestbot_core/events.py`, iterations 33-34 and 38; turn of the month is not proven, see the file): buy US indices at the close before a scheduled Fed decision or a market holiday (sell the next day), or for the month's last 3 sessions when they trail Treasuries by more than 2% month to date; alerts only, sized from your US Tech 100 money (when every leg is below Capital.com's minimum, the alert says "no trade at your size" and is not pushed); `false` turns them off;
   - `daily_summary` (optional, on): the hosted copy sends one "BestBot is running" message a day after 21:15 UTC, with the US Tech 100 checks done, the alerts sent and the crypto targets; `false` turns it off;
   - `account_usd`: the money the bot plans with. Position sizes are the account × weight × leverage.
 - **`config\capital.json`:**
   - the Capital.com mode, market codes and limits;
-  - orders are capped at $25 each and $50 in total until you raise `max_order_usd` and `max_total_usd`.
+  - your own lower limits, if you want any (the shared ones are in `config/bot.json`).
 
 ## Real money on Capital.com
+**Check, order test and separate real-money settings (off):** `LIVE_EXECUTION.md` (2026-12-23).
+
 1. **Create an API key** in Capital.com (*Settings → API integrations*). Save it as three Windows user environment variables: `CAPITAL_API_KEY`, `CAPITAL_IDENTIFIER` and `CAPITAL_API_PASSWORD`. Never share them.
 2. **Find the market codes:** run `BestBot.exe capital --find "US Tech 100"` and `BestBot.exe capital --find Bitcoin`. Put them under `"epics"` in `config\capital.json`.
 3. **Set leverage in your Capital.com account** to match your profile. The bot never changes account settings.
@@ -182,4 +210,6 @@ All of these are set in `config\capital.json`. Menu 5 shows the current values.
 - **`data\`:** the data snapshots and saved minute bars.
 - **`results\`:** the backtest results and the experiment log.
 - **`deploy\`:** the server files.
+- **`research\iteration_47\`, `research\iteration_48\`:** the newest execution and data tests, with their plans, results and reports.
+- **`logs\decisions\`:** every decision with its exact inputs and the time of each stage. `replay()` in `bestbot_core\decisions.py` recalculates a saved US Tech 100 decision.
 - **Rebuild the exe** after code changes with `..\quant-trend-research\.venv\Scripts\python tools\build_exe.py`.

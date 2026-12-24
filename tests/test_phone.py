@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from bot import brokers
 from bot import capital_com as CC
+from bot import shared_config
 from phone import brokers as shim
 from phone import follower as F
 from test_safeguards import BTC_RULES, RULES, Broker
@@ -36,6 +37,9 @@ class Account(Broker):
                 "instrument": {"lotSize": 1}, "snapshot": {**m["snapshot"], "marketStatus": "TRADEABLE"}}
 
 
+SHARED = shared_config.published(json.loads((ROOT / "config" / "bot.json").read_text()))
+
+
 class GitHub:
     """api.github.com and raw.githubusercontent.com: the trades file, then 304s while it doesn't change."""
 
@@ -43,6 +47,8 @@ class GitHub:
         self.intents, self.halt, self.limited, self.calls = intents, halt, limited, []
 
     def get(self, url, headers=None, timeout=None):
+        self.asked = url
+        url = url.split("?")[0]
         self.calls.append(url)
         if url == F.HALT:
             return Reply(200 if self.halt else 404, '{"since": "2026-12-16", "reason": "test"}')
@@ -50,7 +56,7 @@ class GitHub:
             return Reply(403, "rate limited")
         if url == F.FEED and (headers or {}).get("If-None-Match") == "v1":
             return Reply(304, "")
-        return Reply(200, json.dumps({"intents": self.intents}), {"ETag": "v1"})
+        return Reply(200, json.dumps({"config": SHARED, "intents": self.intents}), {"ETag": "v1"})
 
 
 class Reply:
@@ -66,7 +72,7 @@ def intent(market="us100", target=1, minutes_ago=6, **kw):
     due = NOW - timedelta(minutes=minutes_ago)
     return {"id": f"{market} {due.isoformat()} {target:+.6f}", "market": market, "target": target,
             "usd": 40.0 if market == "us100" else 9.0, "due": due.isoformat(), "utc": (due + timedelta(minutes=5)).isoformat(),
-            "reason": "10:30 New York check", "stop_frac": 0.005 if target and market == "us100" else None,
+            "config": SHARED["fingerprint"], "reason": "10:30 New York check", "stop_frac": 0.005 if target and market == "us100" else None,
             "profit_frac": 0.015 if target and market == "us100" else None,
             "max_spread_bp": 3.0 if market == "us100" else 50.0, **kw}
 
@@ -89,9 +95,12 @@ def test_a_fresh_entry_is_placed_once_with_its_stop_and_take_profit(tmp_path):
     f, broker, sent = follower(tmp_path, [intent()])
     f.step()
     assert broker.opened == [{"epic": "US100", "direction": "BUY", "size": 0.001, "stop": 125.0, "profit": 375.0}]
-    assert sent[-1][0] == "BestBot bought 0.001 US100"
+    assert sent[-1][0] == "BestBot bought 0.001 US100 (demo, not real money)"
     f.step()                                                             # the same order again: nothing
     assert len(broker.opened) == 1 and f.http.calls.count(F.FEED) == 2
+    first = f.http.asked
+    f.feed()
+    assert first != f.http.asked                            # a repeated address is answered from GitHub's old copy
 
 
 def test_nothing_twice_when_the_pc_or_you_already_traded(tmp_path):
@@ -113,7 +122,7 @@ def test_too_late_entries_are_skipped_but_exits_and_bitcoin_still_follow(tmp_pat
     held = Account(held=[("US100", "D7", "BUY", 0.001)])
     f, broker, sent = follower(tmp_path / "x", [intent(target=0, minutes_ago=200)], broker=held)
     f.step()
-    assert broker.closed == ["D7"] and sent[-1][0] == "BestBot closed your long 0.001 US100"
+    assert broker.closed == ["D7"] and sent[-1][0] == "BestBot closed your long 0.001 US100 (demo, not real money)"
     f, broker, _ = follower(tmp_path / "btc", [intent("bitcoin", 5 / 9, minutes_ago=600)])
     f.step()
     assert broker.opened[-1]["epic"] == "BTCUSD" and broker.opened[-1]["size"] == pytest.approx(0.0001)
@@ -213,9 +222,9 @@ def test_no_orders_file_yet_is_not_an_error(tmp_path):
     assert broker.opened == [] and sent == [] and f.intents == []
 
 
-def test_busy_hours_are_looked_at_every_20_seconds():
-    assert F.interval(datetime(2026, 12, 16, 15, 5, tzinfo=timezone.utc)) == 20      # Wednesday 10:05 New York
-    assert F.interval(datetime(2026, 12, 16, 0, 30, tzinfo=timezone.utc)) == 20      # the bitcoin check
+def test_busy_minutes_are_looked_at_often():
+    assert F.interval(datetime(2026, 12, 16, 15, 5, tzinfo=timezone.utc)) == 40      # Wednesday 10:05 New York
+    assert F.interval(datetime(2026, 12, 16, 0, 30, tzinfo=timezone.utc)) == 300     # the coins: once a day, no hurry
     assert F.interval(datetime(2026, 12, 19, 15, 5, tzinfo=timezone.utc)) == 300     # Saturday
     assert F.interval(datetime(2026, 12, 16, 3, 0, tzinfo=timezone.utc)) == 300
 
@@ -245,3 +254,42 @@ def test_the_phone_shim_matches_the_real_switch():
     assert (shim.LIVE_ENV_VAR, shim.LIVE_ENV_VALUE) == (brokers.LIVE_ENV_VAR, brokers.LIVE_ENV_VALUE)
     with pytest.raises(CC.LiveNotAuthorized):                            # real money still needs the switches
         CC.environment({"mode": "live"}, False, {})
+
+
+def test_ether_and_xrp_orders_are_followed_like_bitcoin(tmp_path):
+    class Coins(Account):
+        def market(self, epic):
+            m = super().market(epic)
+            if epic == "ETHUSD":
+                m["snapshot"].update(bid=1499.0, offer=1501.0)
+                m["dealingRules"] = {"minDealSize": {"value": 0.001}, "minSizeIncrement": {"value": 0.001}}
+            return m
+
+    f, broker, _ = follower(tmp_path, [intent("ETH-USD", 1.0, minutes_ago=600)], broker=Coins())
+    f.step()
+    assert broker.opened[-1]["epic"] == "ETHUSD" and broker.opened[-1]["size"] == pytest.approx(0.006)
+    assert broker.opened[-1]["stop"] is None
+
+
+def test_bitcoin_published_once_a_day_is_followed_once(tmp_path):
+    """bestbot_core/intents.py publishes bitcoin once per UTC day and target (due = 00:00 UTC). The phone follows it
+    once, never twice however often it looks, follows a later new target once, and an intent more than 20 hours past
+    00:00 is too old (the trade-off: a phone offline all day waits for the next day's decision)."""
+    day = NOW.replace(hour=0, minute=0)
+
+    def btc(target, due, published_min=25):
+        return {**intent("bitcoin", target), "id": f"bitcoin {due.isoformat()} {target:+.6f}", "due": due.isoformat(),
+                "utc": (due + timedelta(minutes=published_min)).isoformat()}
+    f, broker, _ = follower(tmp_path, [btc(5 / 9, day)])
+    for _ in range(5):
+        f.etag = None                                                    # as if GitHub sent the file again each look
+        f.step()
+    assert len(broker.opened) == 1 and broker.opened[0]["epic"] == "BTCUSD"
+    f.http.intents, f.etag = [btc(5 / 9, day), btc(0.0, day, 600)], None    # a new target the same day
+    f.step()
+    f.etag = None
+    f.step()
+    assert f.done.count(f.http.intents[1]["id"]) == 1 and len(broker.opened) == 1    # handled once, no new opening
+    old, broker2, sent2 = follower(tmp_path / "late", [btc(5 / 9, day - timedelta(days=1))])   # 39.6 hours old
+    old.step()
+    assert broker2.opened == [] and "too old" in sent2[-1][1]

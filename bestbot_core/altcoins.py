@@ -9,8 +9,9 @@ ALERTS: once a UTC day, right after the bitcoin check (after 00:10 UTC), each co
 the first target, goes to your phone; "no change" stays on the console. Each alert gives the size in Capital.com's
 minimum steps (ETH 0.001, XRP 1) and the loss a repeat of the coin's worst day would cause (ether -43% on 12 March
 2020, XRP -55% intraday on 23 December 2020).
-NO ORDERS: these coins are alerts only. BestBot's order safeguards treat bitcoin as the one market allowed without a
-stop-loss (its worst-day cap), and that isn't extended to other coins here. You place these trades yourself.
+ORDERS (2026-12-18, the user's go-ahead): each target is published for the phone app (bestbot_core/intents.py), which
+places it on Capital.com (ETHUSD, XRPUSD) under the same worst-day cap as bitcoin (bot/capital_com.py
+COIN_WORST_DAY_PCT). The PC has no epics for them, so BestBot.exe still only alerts.
 DATA: Yahoo daily bars (ETH-USD and XRP-USD from 2017), cached in data/raw/forward/; missing days come from
 Coinbase when Yahoo fails (bestbot_core/backup_prices.py).
 """
@@ -26,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FORWARD = ROOT / "data" / "raw" / "forward"
 COINS = {"ETH-USD": {"name": "Ether", "lot": 0.001, "worst_day": 0.43, "spread_bp": 10.5},
          "XRP-USD": {"name": "XRP", "lot": 1.0, "worst_day": 0.55, "spread_bp": 41.4}}
-FOOT = "Unvalidated strategy; you place the trade yourself (BestBot sends no orders for this coin)."
+FOOT = "Unvalidated strategy; the BestBot phone app places this trade (the PC only alerts)."
 
 
 def coin_prices(coin: str, refresh: bool = True) -> tuple[pd.DataFrame, str]:
@@ -104,10 +105,10 @@ def coin_message(coin: str, prev: float | None, t: dict, usd: float) -> tuple[st
     return title, body
 
 
-def make_pass(s: dict, target_fn=coin_target):
-    """alt_pass(st, out, now_utc, force) for the coins in s["alt_usd"] ({coin: dollars at 1:1})."""
+def make_pass(s: dict, target_fn=coin_target, A=None):
+    """alt_pass(st, out, now_utc, force, ex) for the coins in s["alt_usd"] ({coin: dollars at 1:1})."""
 
-    def alt_pass(st: dict, out, now_utc: pd.Timestamp, force: bool = False) -> None:
+    def alt_pass(st: dict, out, now_utc: pd.Timestamp, force: bool = False, ex=None) -> None:
         today = str(now_utc.date())
         if not force and (now_utc.hour, now_utc.minute) < (0, 10):
             return
@@ -125,11 +126,19 @@ def make_pass(s: dict, target_fn=coin_target):
             if t["date"] < want_day and not force:
                 continue                                    # the source hasn't published yesterday's bar yet
             prev = st.get(f"{key}_share")
+            if (st.get(f"{key}_logged") or [None])[0] != t["date"] or st[f"{key}_logged"][1] != t["share"]:
+                from bestbot_core import decisions as D                     # once per bar and target (audit log)
+                D.safely(lambda: D.append(D.bitcoin(t, prev, FORWARD / f"yahoo_{coin}.csv",
+                                                    market=coin)))
+                st[f"{key}_logged"] = [t["date"], t["share"]]
             title, body = coin_message(coin, prev, t, usd)
             changed = prev is not None and abs(prev - t["share"]) > 1e-9
             out.send(title, body, "alt", {"coin": coin, "share": t["share"], "prev": prev, "bar": t["date"]},
                      push=changed or prev is None)
             st[f"{key}_share"], st[f"{key}_checked"] = t["share"], today
+            if A is not None:                               # hosted: published for the phone (bestbot_core/intents.py)
+                A.trade(ex, coin, f"{COINS[coin]['name']} trend", t["share"], usd,
+                        f"target {t['share']:.0%} after the {t['date']} close")
 
     return alt_pass
 
@@ -141,10 +150,10 @@ def wrap_btc_pass(A, s: dict, alt_pass=None) -> None:
     if not s.get("alt_usd"):
         A.btc_pass = btc_pass
         return
-    alt_pass = alt_pass or make_pass(s)
+    alt_pass = alt_pass or make_pass(s, A=A)
 
     def btc_and_alts(st, out, usd, now_utc, force=False, ex=None):
         btc_pass(st, out, usd, now_utc, force=force, ex=ex)
-        alt_pass(st, out, now_utc, force)
+        alt_pass(st, out, now_utc, force, ex)
 
     A.btc_pass = btc_and_alts

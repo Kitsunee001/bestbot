@@ -7,7 +7,12 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
   paper      paper results of every profile since 2026-12-07 (saves the latest minute bars first)
   report     the backtest report: leverage, optimization, risk (BACKTEST_REPORT.md)
   settings   your profile, account size and position sizes
-  capital    Capital.com connection status (reads only, never orders)
+  capital    Capital.com connection status (reads only, never orders). --ready checks everything an order needs, also
+             without orders; --test-order us100 opens the smallest position after your YES, measures it and closes it.
+             --live-config uses the separate real-money settings (config/live_execution.json, off): LIVE_EXECUTION.md
+  config     this computer's settings against the shared ones on GitHub; config --update takes the shared ones
+  demo-test  the whole order path on a Capital.com DEMO account: asks for its API details, saves none of them
+  live-test  one smallest order on your REAL account, opened and closed: asks for its API details and saves none of them
   background run the live signals in the background on this PC (alerts only; survives closing the window)
   status     is the background copy running? Its latest log lines
   stop       stop the background copy cleanly
@@ -38,7 +43,10 @@ import importlib
 import os
 import sys
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
+
+os.environ["BESTBOT_STARTED_UTC"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")   # decision log
 
 MENU = [
     ("1", "Live trade signals with your profile (keep the window open)", "alerts", []),
@@ -73,12 +81,13 @@ def _for_the_packager():
 def live_flag(args: list[str]) -> list[str]:
     """With "mode": "live" in config/capital.json, the --i-understand-live-risk switch is typed each time."""
     import json
-    p = Path("config") / "capital.json"
+    from bot import capital_com as CC
+    p = CC.CONFIG
     if "--i-understand-live-risk" in args or not p.exists() or json.loads(p.read_text()).get("mode") != "live":
         return args
     if not sys.stdin or not sys.stdin.isatty():
         return args
-    print('config/capital.json is set to "mode": "live" (REAL MONEY).')
+    print(f'config/{p.name} is set to "mode": "live" (REAL MONEY).')
     typed = input(f"Type {LIVE_PHRASE} to switch on real-money mode for this session (anything else cancels): ")
     return args + ["--i-understand-live-risk"] if typed.strip() == LIVE_PHRASE else args
 
@@ -109,6 +118,33 @@ def cmd_settings(args):
           f" {float(c['fx_fee_pct']):g}% conversion fee included); bitcoin, which has no stop-loss, may lose at most"
           f" ${float(c['max_btc_stress_loss_usd']):,.2f} if it repeated its worst day (-{float(c['btc_stress_drop_pct']):g}%)"
           f"; daily loss stop {float(c['daily_loss_stop']):,.2f} in your account's currency (daily_loss_stop).")
+
+
+def cmd_config(args):
+    """This computer's config/bot.json against the shared one on GitHub; --update replaces it and keeps a copy."""
+    import json
+    import requests
+    from bot import capital_com as CC
+    from bot import shared_config as SC
+    mine = json.loads(CC.SHARED.read_text(encoding="utf-8"))
+    r = requests.get(SC.URL, timeout=20)
+    r.raise_for_status()
+    theirs = r.json()
+    print(f"This computer: revision {mine.get('revision')} ({SC.fingerprint(mine)}). Shared, on GitHub: revision "
+          f"{theirs.get('revision')} ({SC.fingerprint(theirs)}).")
+    diff = SC.differences(mine, theirs)
+    for d in diff:
+        print(f"  {d}")
+    if SC.problem(theirs):
+        print(f"  The shared one can't be used yet: {SC.problem(theirs)}.")
+    elif diff and "--update" in args:
+        CC.SHARED.with_suffix(".old.json").write_bytes(CC.SHARED.read_bytes())
+        CC.SHARED.write_text(r.text, encoding="utf-8")
+        print("  Updated. The previous file is config/bot.old.json.")
+    elif diff:
+        print("  No new position opens on this computer until they match: 'config --update' takes the shared one.")
+    else:
+        print("  They match.")
 
 
 def cmd_report(args):
@@ -185,6 +221,11 @@ def cmd_stop(args):
 
 def run(cmd: str, args: list[str]) -> int:
     try:
+        if "--live-config" in args:                     # the separate real-money settings, for this command only
+            if cmd not in ("capital", "execute"):
+                raise SystemExit("--live-config goes with 'capital' or 'execute' only.")
+            from bot import capital_com as CC
+            args, CC.CONFIG = [a for a in args if a != "--live-config"], CC.LIVE_CONFIG
         if cmd == "alerts":
             from bestbot_core import live
             live.run(args)
@@ -199,6 +240,14 @@ def run(cmd: str, args: list[str]) -> int:
             cmd_settings(args)
         elif cmd == "capital":
             importlib.import_module("bot.capital_com").main(live_flag(args or ["--status"]))
+        elif cmd == "config":
+            cmd_config(args)
+        elif cmd == "demo-test":
+            from bot import live_ready
+            return 0 if live_ready.demo_main() else 1
+        elif cmd == "live-test":
+            from bot import live_ready
+            return 0 if live_ready.live_main() else 1
         elif cmd == "background":
             cmd_background(args)
         elif cmd == "status":
@@ -288,7 +337,7 @@ def menu() -> int:
             return 0
 
 
-COMMANDS = {"alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
+COMMANDS = {"config", "demo-test", "alerts", "execute", "paper", "report", "settings", "capital", "backtest", "background", "status", "stop",
             "replay", "performance", "leverage", "mix", "all", "flat1530", "risk", "halt-reset"}
 
 

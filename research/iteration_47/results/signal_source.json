@@ -1,0 +1,46 @@
+{
+ "sessions": 478,
+ "first": "2025-01-22",
+ "last": "2026-12-23",
+ "QQQ and ^NDX": {
+  "checks": 2868,
+  "different": 126,
+  "days_with_a_difference": 76
+ },
+ "first signal to 15:30 on the index, bp a session [mean, 95%]": {
+  "QQQ": [
+   1.4,
+   -2.64,
+   5.43
+  ],
+  "^NDX": [
+   2.1,
+   -1.61,
+   5.7
+  ],
+  "^NDX minus QQQ": [
+   0.69,
+   -1.36,
+   3.0
+  ],
+  "trades": {
+   "QQQ": 143,
+   "^NDX": 145
+  }
+ },
+ "agreement with HistData": {
+  "sessions": 412,
+  "last": "2026-11-13",
+  "checks": 2472,
+  "QQQ": 0.9806,
+  "^NDX": 0.9482,
+  "only QQQ agrees": 95,
+  "only ^NDX agrees": 15,
+  "McNemar p": 0.0
+ },
+ "HistData against Yahoo's index, bp [median, 95%, worst]": [
+  0.8,
+  3.5,
+  42.2
+ ]
+}

@@ -1,12 +1,12 @@
 """BestBot on your phone (2026-12-15; the user: "they place trades automatically and send me the notification on my
 phone"). It runs inside the Android app (android/) and, for the tests, on the PC.
 
-Every 20 seconds around the trading times (every 5 minutes otherwise) it:
+Every 6 to 40 seconds around the trading times (every 5 minutes otherwise) it:
   1. reads state/trades.json from the public GitHub repository: the orders the hosted bot, which runs 24/7, decided
      (bestbot_core/intents.py);
   2. takes each market's newest order it hasn't handled yet. US Tech 100 entries more than 20 minutes old are skipped
-     (too late to follow), exits are followed for 12 hours, bitcoin orders for 20 hours;
-  3. before an entry or a bitcoin order, asks Capital.com whether a position on that market was opened or closed since
+     (too late to follow), exits are followed for 12 hours, bitcoin, ether and XRP orders for 20 hours;
+  3. before an entry or a coin order, asks Capital.com whether a position on that market was opened or closed since
      the signal: by your PC, which is faster and trades first, by you, or by a stop-loss or take-profit. If so it does
      nothing, because the order was already handled and doing it again would double it;
   4. sends the order with the PC's own Executor (bot/capital_com.py) and the same limits, without asking (auto_trade),
@@ -27,28 +27,47 @@ from pathlib import Path
 import requests
 
 from bot import capital_com as CC
+from bot import shared_config
 from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
 
 REPO = "Kitsunee001/bestbot"
 FEED = f"https://api.github.com/repos/{REPO}/contents/state/trades.json"
-HALT = f"https://api.github.com/repos/{REPO}/contents/state/portfolio_halt.json"
+HALT = f"https://raw.githubusercontent.com/{REPO}/main/state/portfolio_halt.json"     # not counted by GitHub's limit
 RAW = f"https://raw.githubusercontent.com/{REPO}/main/state/trades.json"      # fallback, cached up to 5 minutes
 HEADERS = {"Accept": "application/vnd.github.raw+json", "User-Agent": "BestBot-phone"}
-EPICS = {"bitcoin": "BTCUSD", "us100": "US100"}
-NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum"}
-MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "bitcoin": timedelta(hours=20)}
-# the limits of the user's PC (config/capital.json, 2026-12-15)
+EPICS = {"bitcoin": "BTCUSD", "us100": "US100", "ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD",
+         "QQQ": "QQQ"}                          # ether, XRP: 2026-12-18; QQQ, the slow holding: 2026-12-24
+NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum", "ETH-USD": "Ether trend", "XRP-USD": "XRP trend",
+         "QQQ": "US Tech 100 slow holding"}
+MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "coin": timedelta(hours=20),
+           "fund": timedelta(minutes=25)}         # due at 15:30 New York: never after the close
+# the most this app accepts, whatever the shared configuration says (config/bot.json, published with the orders)
 LIMITS = {"max_order_usd": 35.0, "max_total_usd": 65.0, "daily_loss_stop": 5.0, "rebalance_min_usd": 5.0,
           "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0, "btc_stress_drop_pct": 39.0,
           "max_btc_stress_loss_usd": 10.0}
+MAX_PRICE_GAP = 0.015                      # US100 against QQQ x (Nasdaq-100 per QQQ at the last close): more is a wrong price
 ERROR_ALERT = timedelta(minutes=30)        # a problem lasting this long is sent to the phone, once
+FAST = {0: 6, 1: 15, 5: 40, 6: 40, 7: 40, 8: 40}   # seconds between looks in the minutes of each half hour when a US Tech
+                                           # 100 order can appear: the check on time (bestbot_core/on_time.py), where
+                                           # each second counts, and GitHub's :05 / :35 run, 6 minutes late already
+
+
+class StillOpen(CC.CapitalError):
+    """An exit order went out and the position is still there."""
 
 
 def interval(now: datetime) -> int:
-    """Seconds to the next look: 20 during the US session (either side of daylight saving) and the bitcoin check."""
+    """Seconds to the next look: few when a US Tech 100 order can appear (FAST), else 300. GitHub allows 60 requests an hour
+    without a login; looking every 20 seconds all session used them up in 20 minutes, and the phone then read a copy
+    up to 5 minutes old (2026-12-23)."""
     t = now.hour * 60 + now.minute
-    busy = (now.weekday() < 5 and 13 * 60 + 25 <= t <= 21 * 60 + 20) or 20 <= t <= 90
-    return 20 if busy else 300
+    if now.weekday() < 5 and 13 * 60 + 55 <= t <= 21 * 60:
+        m = t % 30
+        if m in FAST:
+            return FAST[m]
+        nxt = min((x - m) % 30 for x in FAST)               # be there when the next fast minute starts
+        return min(300, nxt * 60 - now.second)
+    return 300
 
 
 class Follower:
@@ -69,15 +88,44 @@ class Follower:
         CC.PORTFOLIO_HALT = self.home / "portfolio_halt.json"
         self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=tell,
                               state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=tell)
+        self.ex.on_settled = self.own_deal
         self.done_file = self.home / "done.json"
-        self.done = json.loads(self.done_file.read_text()) if self.done_file.exists() else []
-        self.etag, self.intents, self.halt_checked, self.checked = None, [], 0.0, False
+        self.done = self.saved(self.done_file, [])
+        self.open_file = self.home / "open_trade.json"  # its own US Tech 100 trade, and when it must be closed
+        self.skew, self.day, self.halt_known = timedelta(0), None, False
+        self.etag, self.intents, self.halt_checked = None, [], 0.0
         self.failing_since, self.failure_sent = None, False
+        self.shared: dict | None = None                # the hosted bot's configuration, as it came with the orders
+        self.ex.guard = lambda: shared_config.problem(self.shared)
         self.errors, self.last_target = {}, {}         # each signal's last error; each market's last decision handled
+
+    @staticmethod
+    def saved(f: Path, default):
+        """A saved file, or the default when it is missing or damaged. Nothing is then traded twice: the account's own
+        history is asked before every entry."""
+        try:
+            return json.loads(f.read_text())
+        except (OSError, ValueError):
+            return default
+
+    @staticmethod
+    def save(f: Path, data) -> None:
+        tmp = f.with_suffix(".tmp")                     # write then swap: a crash never leaves half a file
+        tmp.write_text(json.dumps(data))
+        tmp.replace(f)
+
+    def now(self) -> datetime:
+        """The time by GitHub's clock: a phone clock that is wrong would make old orders look new."""
+        return self.clock() + self.skew
 
     # -- what the hosted bot decided
     def feed(self) -> list[dict]:
-        r = self.http.get(FEED, headers={**HEADERS, **({"If-None-Match": self.etag} if self.etag else {})}, timeout=20)
+        # a new address each time: without a login GitHub answers a known one from a copy, seen 35 s old (2026-12-23)
+        r = self.http.get(f"{FEED}?t={time.time_ns()}", headers={**HEADERS, **({"If-None-Match": self.etag} if self.etag else {})}, timeout=20)
+        server = CC.http_date(r)
+        if server:
+            off = server - self.clock()
+            self.skew = off if abs(off) > timedelta(seconds=5) else timedelta(0)     # below: the network's own delay
         if r.status_code == 304:
             return self.intents
         if r.status_code in (403, 429):                 # GitHub's hourly limit: the raw copy instead
@@ -88,14 +136,30 @@ class Follower:
             self.intents = []
             return self.intents
         r.raise_for_status()
-        self.intents = json.loads(r.text).get("intents", [])
+        data = json.loads(r.text)
+        self.intents, self.shared = data.get("intents", []), data.get("config")
+        if not shared_config.problem(self.shared):
+            self.ex.cfg.update(shared_config.limits(self.shared, LIMITS), account_usd=self.shared["account_usd"])
         return self.intents
+
+    def config_problem(self, it: dict) -> str | None:
+        """Why this order may open nothing: the configuration it was made with isn't one this app can trust."""
+        why = shared_config.problem(self.shared)
+        if why:
+            return why
+        if it.get("config") != self.shared["fingerprint"]:
+            return "the order was made with another configuration than the one in force"
+        wrong = [k for k, e in (self.shared.get("epics") or {}).items() if EPICS.get(k) != e]
+        return f"the shared configuration uses other market codes ({', '.join(wrong)}) than this app" if wrong else None
 
     def mirror_halt(self) -> None:
         """Every 5 minutes: the hosted bot's portfolio halt (state/portfolio_halt.json), copied to the phone."""
         if time.monotonic() - self.halt_checked < 300 and self.halt_checked:
             return
-        r = self.http.get(HALT, headers=HEADERS, timeout=20)
+        try:
+            r = self.http.get(HALT, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=20)
+        except Exception:                               # exits never wait for this file
+            return
         f = self.home / "portfolio_halt.json"
         if r.status_code == 200:
             f.write_text(r.text)
@@ -103,31 +167,50 @@ class Follower:
             f.unlink(missing_ok=True)
         else:                                           # unknown: keep the last state, look again next time
             return
-        self.halt_checked = time.monotonic()
+        self.halt_checked, self.halt_known = time.monotonic(), True
 
     # -- following it
     def traded_since(self, epic: str, since: datetime) -> bool:
         """A position on this market opened or closed since `since` (your PC, you, a stop-loss or a take-profit)."""
-        now = self.clock()
+        now = self.now()
         fmt = "%Y-%m-%dT%H:%M:%S"
         start = max(since, now - timedelta(hours=23, minutes=58))     # the API allows one day at most
         acts = self.api.request("GET", "/api/v1/history/activity", params={
             "from": start.strftime(fmt), "to": (now + timedelta(minutes=1)).strftime(fmt),
             "filter": f"epic=={epic}"}).get("activities", [])
-        return any(a.get("type") == "POSITION" and a.get("status") != "REJECTED" for a in acts)
+        return any(a.get("type") == "POSITION" and a.get("status") != "REJECTED" and a.get("epic", epic) == epic for a in acts)
 
     def handle(self, it: dict, news: bool) -> None:
         market, target = it["market"], float(it["target"])
-        kind = "bitcoin" if market == "bitcoin" else "exit" if target == 0 else "entry"
+        kind = "exit" if market == "us100" and target == 0 else "entry" if market == "us100" else \
+            "fund" if market == "QQQ" else "coin"
         due, name, epic = datetime.fromisoformat(it["due"]), NAMES[market], EPICS[market]
-        if self.clock() - due > MAX_AGE[kind]:
+        if due - self.now() > timedelta(minutes=2):
+            raise CC.CapitalError(f"{name}: the signal is dated in the future ({due:%d %b %H:%M} UTC); not traded")
+        if self.now() - due > MAX_AGE[kind]:
             error = self.errors.pop(it["id"], None)
             return self.skipped(news, name, due, "too old to follow" + (f"; it kept failing: {error}" if error else ""))
         if kind != "exit" and self.traded_since(epic, due - timedelta(minutes=2)):
             return self.skipped(news, name, due, f"{epic} was already traded since the signal (your PC, you or a stop), "
                                                  "so nothing was done")
+        if target and not self.halt_known:
+            raise CC.CapitalError(f"{name}: the portfolio halt couldn't be read yet; nothing is opened")
+        why = self.config_problem(it) if target else None
+        if why:
+            raise CC.CapitalError(f"{name}: nothing is opened: {why}")
         rules, price = self.ex.rules(epic)
+        if target and it.get("signal_price") and it.get("index_per_share"):
+            gap = price / (float(it["signal_price"]) * float(it["index_per_share"])) - 1
+            self.ex.context["price_gap_bp"] = round(gap * 1e4, 1)
+            if abs(gap) > MAX_PRICE_GAP:
+                return self.skipped(news, name, due, f"Capital.com's {epic} price is {gap:+.1%} away from the price that "
+                                                     "made the signal")
         units = target * float(it["usd"]) / price
+        if kind == "fund" and target:
+            units = self.fund_units(it, epic, units, price)
+            if units is None:
+                return self.skipped(True, name, due, "Capital.com's leverage for shares isn't 1:1 on your account, so every "
+                                                     "night would cost a fee. Set it to 1:1 in the Capital.com app")
         if target:
             adds = market == "us100" or units > self.ex.holdings(epic)[0] + 1e-12
             spread = (float(rules["_offer"]) - float(rules["_bid"])) / price * 1e4
@@ -136,46 +219,112 @@ class Follower:
                 self.notify(f"BestBot: no new {epic} position", f"The spread is {spread:.1f} bp, above the {limit:g} bp "
                             "limit (the edge is too thin at that cost).")
                 return
+        if kind == "entry" and it.get("close_by"):      # before sending: it must be closed even if the answer is lost
+            old = self.saved(self.open_file, None) or {}            # a second signal can open nothing: keep the first deal
+            self.save(self.open_file, {"deals": old.get("deals", []), "close_by": it["close_by"], "signal": it["id"]})
         out, sent = io.StringIO(), self.sent
         with contextlib.redirect_stdout(out):           # the Executor prints why it sends nothing; a phone has no console
             done = self.ex.target(name, epic, units, price, rules, f"phone, after the hosted bot: {it['reason']}",
                                   stop_frac=it.get("stop_frac"), profit_frac=it.get("profit_frac"))
+        if kind == "entry":
+            for r in done:
+                if r.get("action") == "OPEN" and r.get("position_id"):
+                    self.own_deal(epic, r["position_id"])
+        elif kind == "exit" and self.ex.unsettled(epic):         # it may still turn into a position
+            raise StillOpen(f"{name}: an opening order's outcome isn't known yet")
+        elif kind == "exit" and self.ex.holdings(epic)[1]:
+            raise StillOpen(f"{name}: the position is still open after the close order"
+                            f"{': ' + ' '.join(out.getvalue().split()) if out.getvalue().strip() else ''}")
+        elif kind in ("coin", "fund") and (self.home / "capital" / "UNCONFIRMED").exists():
+            raise StillOpen(f"{name}: the order's outcome isn't known yet")     # looked up, then sent only if it wasn't
         if not done and self.sent == sent and out.getvalue().strip():
             self.skipped(news, name, due, " ".join(out.getvalue().split()))
 
+    def fund_units(self, it: dict, epic: str, units: float, price: float) -> float | None:
+        """The slow QQQ holding pays in full and gives way: it grows only with cash that is free after the margin of a US
+        Tech 100 trade, and gives some back when that is missing. None: it would be on leverage, with a nightly fee."""
+        lev = self.ex.leverages()
+        if not lev:
+            raise CC.CapitalError("the account's leverage couldn't be read; QQQ isn't traded")
+        if lev.get("SHARES") != 1:
+            return None
+        self.ex.equity()
+        cash = float(self.ex.account.get("available") or 0.0) - float(it.get("reserve_usd") or 0.0)
+        return max(min(units, self.ex.holdings(epic)[0] + cash / price), 0.0)
+
+    def own_deal(self, epic: str, deal_id: str) -> None:
+        t = self.saved(self.open_file, None)
+        if t and epic == EPICS["us100"] and deal_id not in t["deals"]:
+            self.save(self.open_file, {**t, "deals": t["deals"] + [deal_id]})
+
+    def close_overdue(self) -> None:
+        """The last resort of a trade that must not be held overnight: closed at its own time, without GitHub, when no
+        close order came. Only the deals this phone opened; your own positions stay."""
+        t = self.saved(self.open_file, None)
+        if not t or self.now() < datetime.fromisoformat(t["close_by"]):
+            return
+        self.ex.context = {"signal_id": t["signal"]}
+        unknown = self.ex.unsettled(EPICS["us100"])     # an unanswered order is settled first: it may be this trade
+        t = self.saved(self.open_file, t)
+        ok = [self.ex.close_deal(NAMES["us100"], EPICS["us100"], d, "end of day: no close order had arrived")
+              for d in t["deals"]]
+        if not all(ok) or unknown:
+            raise StillOpen("US Tech 100: the position is still open at the end of the day")
+        self.open_file.unlink(missing_ok=True)
+
     def skipped(self, news: bool, name: str, due: datetime, why: str) -> None:
+        self.ex._log({"strategy": name, "skipped": [why]})
         if news:                                        # bitcoin's unchanged decision is published again every 30 minutes
             self.notify(f"BestBot didn't trade: {name}", f"Signal of {due:%d %b %H:%M} UTC: {why}")
 
     def step(self) -> None:
-        if not self.checked:                            # the saved details are tried at once, not when an order is due
-            self.api.accounts()
-            self.checked = True
+        if self.day != self.now().date():               # the login is tried at once, not when an order is due, and the
+            self.ex.daily_result(self.now())            # day's loss counts from its start, not from its first order
+            self.day = self.now().date()
+        failed = []                                     # told at the end: one market's problem never holds up another's exit
+        try:
+            self.ex.recheck_doubles()
+            self.ex.unsettled()                         # now, not at the next order: it may be open without its stop
+            self.close_overdue()
+        except Exception as e:
+            failed.append(e)
         intents = self.feed()
         self.mirror_halt()
-        for market in EPICS:
+        for market in sorted(EPICS, key=lambda m: m != "us100"):       # the one whose seconds count goes first
             mine = [i for i in intents if i.get("market") == market]
             if not mine:
                 continue
             it = max(mine, key=lambda i: i["utc"])     # only the newest decision matters
             if it["id"] in self.done:
                 continue
-            news = market == "us100" or it["target"] != self.last_target.get(market)
+            # QQQ's size changes a little every day: a day without a trade is only logged
+            news = market == "us100" or (market != "QQQ" and it["target"] != self.last_target.get(market))
+            self.ex.context = {"signal_id": it["id"], "signal_due_utc": it["due"], "signal_data_utc": it.get("data_utc"),
+                               "signal_published_utc": it["utc"], "signal_seen_utc": self.now().isoformat(),
+                               "leverage": it.get("leverage") or (1 if market != "us100" else None),
+                               "signal_price": it.get("signal_price"), "signal_symbol": it.get("signal_symbol")}
             try:
                 self.handle(it, news)                   # an error before any order: retried on the next look
             except Exception as e:
                 self.errors[it["id"]] = f"{type(e).__name__}: {e}"
-                raise
+                failed.append(e)
+                if isinstance(e, CC.LoginRefused):      # the same for every market, and logins are limited
+                    break
+                continue
             self.last_target[market] = it["target"]
             self.done = (self.done + [it["id"]])[-200:]
-            self.done_file.write_text(json.dumps(self.done))
+            self.save(self.done_file, self.done)
+        if failed:                                      # the kind that sets the pause first (run)
+            raise max(failed, key=lambda e: (isinstance(e, CC.LoginRefused), isinstance(e, StillOpen)))
 
     def run(self, stopped=lambda: False) -> None:
         while not stopped():
-            now, pause = self.clock(), None
+            now, pause = self.now(), None
             try:
                 self.step()
-                self.status(f"Last look {now:%H:%M:%S} UTC: all fine.")
+                seen = getattr(self.api, "server_time", None)       # its last answer: usually today's first look
+                self.status(f"Last look {now:%H:%M:%S} UTC: all fine."
+                            + (f" Capital.com last answered {seen:%d %b %H:%M} UTC." if seen else ""))
                 if self.failure_sent:
                     self.notify("BestBot is working again", "It can reach GitHub and Capital.com again.")
                 self.failing_since, self.failure_sent = None, False
@@ -188,6 +337,8 @@ class Follower:
                                 f"{type(e).__name__}: {e}"[:300])
                 if isinstance(e, CC.LoginRefused):      # Capital.com allows 20 logins per 5 minutes per key (the PC's too)
                     pause = 300
+                elif isinstance(e, StillOpen):          # an exit: again soon, without flooding the broker or you
+                    pause = 75
             wake = time.monotonic() + (pause or interval(now))
             while time.monotonic() < wake and not stopped():
                 time.sleep(1)

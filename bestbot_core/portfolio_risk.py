@@ -152,6 +152,10 @@ def exposure(s: dict, st: dict) -> list[dict]:
     for coin, usd in (s.get("alt_usd") or {}).items():
         rows.append({"market": altcoins.COINS[coin]["name"], "usd": float(st.get(f"alt_{coin}_share") or 0.0) * usd,
                      "worst": altcoins.COINS[coin]["worst_day"]})
+    if s.get("slow_us"):
+        from bestbot_core import slow_us
+        rows.append({"market": "US Tech 100 slow", "worst": slow_us.WORST_DAY,
+                     "usd": float(st.get("qqq_share") or 0.0) * s["slow_us"] * s["account_usd"]})
     if st.get("us_pos"):
         rows.append({"market": "US Tech 100", "usd": s["us100_usd"],
                      "worst": float(st.get("us_entry_sigma") or 0.01) * float(s.get("us_stop_sigma") or 1.0)})

@@ -47,9 +47,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
+from bestbot_core import decisions as D
 from bot import crypto_trend_paper as CT
 from bot import p0 as P
+from bot import shared_config
 from bot.notifier import Notifier
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +61,7 @@ STATE = (_HOME or ROOT / "state" / "alerts") / "state.json"
 LOG = (_HOME or ROOT / "logs" / "alerts") / "alerts.jsonl"
 SETTINGS = ROOT / "config" / "alerts.json"           # dollar amounts used when no option is given (e.g. the .exe)
 NY = "America/New_York"
+FEED = None                          # a feed prepared before the check (bestbot_core/on_time.py), else a new one
 SYMBOL = "QQQ"                       # P0's Nasdaq 100 instrument; the target maps to Capital.com's US Tech 100
 LATE = pd.Timedelta(minutes=5)       # a check this late (catching up after a restart) is not alerted on its own
 POLL = 20                            # seconds between loop passes
@@ -121,6 +125,14 @@ class US100:
         j = int(np.argmax(hit))
         return b0 + j, float(min(op[j], stop) if self.pos > 0 else max(op[j], stop)), float(stop)
 
+    def keep_inputs(self, k, O, H, L, C, hist, pc) -> None:
+        """The exact inputs of a check, for the decision audit log (bestbot_core/decisions.py)."""
+        self.last_inputs = {"bars": k + 1, **{n: D.pack(a[:k + 1]) for n, a in (("O", O), ("H", H), ("L", L), ("C", C))},
+                            "hist_closes": D.pack(hist[0]), "hist_opens": D.pack(hist[1]), "hist_shape": list(hist[0].shape),
+                            "prev_close": float(pc) if np.isfinite(pc) else None,
+                            "state_before": {"pos": self.pos, "entry_bar": self.entry_bar,
+                                             "entry_sigma": self.entry_sigma, "last_bar": self.last_bar}}
+
     def check(self, date, k):
         """Decision at check k. Returns (old, new, info), or None when the data does not allow a decision.
         info["stopped"] is (bar, fill, level) when the protective stop closed the position since the last check."""
@@ -130,6 +142,7 @@ class US100:
         if hist is None:
             return None
         O, H, L, C = self.feed.today(self.s, date)
+        self.keep_inputs(k, O, H, L, C, hist, self.feed.prev_close(self.s, date))
         sigma = P.noise_sigma(hist[0][:, P.CHECKS.index(k)], hist[1])
         if not np.isfinite(sigma):
             return None
@@ -260,6 +273,9 @@ def btc_pass(st: dict, out: Alerts, usd: float, now_utc: pd.Timestamp, force: bo
     if b["date"] < want_day and not force:
         return                                              # the source has not published yesterday's bar yet
     prev = st.get("btc_share")
+    if (st.get("btc_logged") or [None])[0] != b["date"] or st["btc_logged"][1] != b["share"]:   # once per bar and target
+        D.safely(lambda: D.append(D.bitcoin(b, prev, CT.FORWARD_DATA / "yahoo_BTC-USD.csv")))
+        st["btc_logged"] = [b["date"], b["share"]]
     title, body = btc_message(prev, b, usd)
     changed = prev is not None and abs(prev - b["share"]) > 1e-9
     out.send(title, body, "btc", {"share": b["share"], "prev": prev, "bar": b["date"]}, push=changed or prev is None)
@@ -290,7 +306,9 @@ def us100_pass(st: dict, out: Alerts, usd: float, feed, now_ny: pd.Timestamp, ex
         now = now_ny.tz_localize(None)
         if now < due or not feed.ready(SYMBOL, day, k):
             break
+        eng.last_inputs = None
         res = eng.check(day, k)
+        D.safely(lambda: D.append(D.us100(day, k, eng, res, now_ny, due)))
         st["us_done"].append(t)
         st.update({"us_pos": eng.pos, "us_entry_bar": eng.entry_bar, "us_entry_sigma": eng.entry_sigma,
                    "us_last_bar": eng.last_bar})
@@ -388,7 +406,7 @@ def main(argv=None):
     check_freeze(out)
     a.stop_k = us100_stop_setting()
     ex = connect(a) if a.execute else None
-    st, feed = load_state(), P.YahooMinuteFeed()
+    st, feed = load_state(), FEED or P.YahooMinuteFeed()
     what = "orders need your typed YES" if ex else "no orders are placed"
     stop = f" (protective stop {a.stop_k:g} sigma)" if a.stop_k else ""
     print(f"Trade alerts | bitcoin ${a.btc_usd:,.0f}, US Tech 100 ${a.us100_usd:,.0f}{stop} | {what} | Ctrl+C to stop",
@@ -427,7 +445,12 @@ def connect(a):
           f"{'' if not cfg.get('auto_exit') else ' (closing positions is automatic: auto_exit is on)'}.", flush=True)
     for n in CC.check_account(api):
         print("  NOTE:", n)
-    return CC.Executor(api, cfg, notify=(lambda t, b: None) if a.quiet else desktop)
+    ex = CC.Executor(api, cfg, notify=(lambda t, b: None) if a.quiet else desktop)
+    ex.guard = lambda: shared_config.against_main(json.loads(CC.SHARED.read_text(encoding="utf-8")), requests.get)
+    why = ex.guard()
+    if why:
+        print(f"  NOTE: no new positions: {why}. Exits still go through.", flush=True)
+    return ex
 
 
 def loop(a, st: dict, out: Alerts, feed, ex=None) -> None:
@@ -449,6 +472,11 @@ def loop(a, st: dict, out: Alerts, feed, ex=None) -> None:
                 next_try[name] = time.time() + backoff[name]
                 print(f"  {name}: data not available ({type(e).__name__}: {e}); retrying in "
                       f"{backoff[name] // 60} min", flush=True)
+        if ex is not None:
+            try:
+                ex.recheck_doubles()
+            except Exception as e:                           # looked at again on the next pass
+                print(f"  Capital.com: {type(e).__name__}: {e}", flush=True)
         save_state(st)
         first = False
         if a.once:

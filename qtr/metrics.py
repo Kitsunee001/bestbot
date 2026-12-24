@@ -7,7 +7,7 @@ import pandas as pd
 
 def drawdown(returns: pd.Series) -> pd.Series:
     w = (1.0 + returns.fillna(0.0)).cumprod()
-    return w / w.cummax() - 1.0
+    return w / w.cummax().clip(lower=1.0) - 1.0      # the starting value is the first peak
 
 
 def max_dd_duration(returns: pd.Series) -> int:

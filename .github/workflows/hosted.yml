@@ -34,7 +34,7 @@ on:
         type: string
         default: ""
       trigger:
-        description: "Who started the run: check = the outside timer (signals only), paper = after the close (signals + paper results), manual = by hand (default)"
+        description: "Who started the run: ontime = started before a half hour, waits for its bar and does only that US Tech 100 check; check = the outside timer (signals only), paper = after the close (signals + paper results), manual = by hand (default)"
         type: string
         default: "manual"
       test_failure:
@@ -102,10 +102,11 @@ jobs:
         env:
           QTR_WEBHOOK_URL: ${{ secrets.QTR_WEBHOOK_URL }}
           BESTBOT_SCHEDULED: "1"
+          BESTBOT_ONTIME: ${{ inputs.trigger == 'ontime' && '1' || '' }}   # bestbot_core/on_time.py
         run: python bestbot.py alerts --once
 
       - name: Paper results
-        if: github.event.schedule == '30 21 * * 1-5' || (github.event_name == 'workflow_dispatch' && !inputs.test_alert && inputs.replay_day == '' && inputs.trigger != 'check')
+        if: github.event.schedule == '30 21 * * 1-5' || (github.event_name == 'workflow_dispatch' && !inputs.test_alert && inputs.replay_day == '' && inputs.trigger != 'check' && inputs.trigger != 'ontime')
         run: python bestbot.py paper
 
       - name: Keep the state

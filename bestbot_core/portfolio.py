@@ -49,7 +49,7 @@ def stats(r: pd.Series, ppy: int = PPY) -> dict:
     sd = float(r.std())
     return {"cagr": final ** (1.0 / years) - 1.0 if final > 0 else -1.0,
             "sharpe": float(r.mean() / sd * np.sqrt(ppy)) if sd > 0 else 0.0,
-            "max_drawdown": float((eq / eq.cummax() - 1.0).min()), "final": final, "worst_day": float(r.min())}
+            "max_drawdown": float((eq / eq.cummax().clip(lower=1.0) - 1.0).min()), "final": final, "worst_day": float(r.min())}
 
 
 def window(r: pd.Series, lo: str, hi: str) -> pd.Series:
