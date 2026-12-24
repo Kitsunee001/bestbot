@@ -28,6 +28,8 @@ Definitions:
 the backtest reference).
 
   python -m bestbot_core.performance               # everything (in live mode it asks for the live phrase)
+  python -m bestbot_core.performance --orders <orders.jsonl>   # the phone's own order log ("Share the order log" in the
+                                                   # app): its slippage, and its trades apart from yours
   python -m bestbot_core.performance --offline     # without connecting to Capital.com
   python -m bestbot_core.performance --reference   # recompute the backtest reference (from the source folder)
 """
@@ -53,8 +55,9 @@ HISTORY = ROOT / "state" / "capital" / "history"
 OUT = ROOT / "logs" / "capital" / "performance.json"
 START = date(2026, 12, 7)                       # the day BestBot's paper and live tracking start
 NAMES = {"US100": ("us tech 100", "us100", "nasdaq"), "BTCUSD": ("bitcoin", "btc"),
-         "ETHUSD": ("ethereum",), "XRPUSD": ("xrp", "ripple")}     # not "ether": it is inside "Netherlands"
-LABEL = {"US100": "US Tech 100", "BTCUSD": "Bitcoin", "ETHUSD": "Ether", "XRPUSD": "XRP"}
+         "ETHUSD": ("ethereum",), "XRPUSD": ("xrp", "ripple"), "QQQ": ("qqq",)}     # not "ether": it is inside "Netherlands"
+LABEL = {"US100": "US Tech 100", "BTCUSD": "Bitcoin", "ETHUSD": "Ether", "XRPUSD": "XRP",
+         "QQQ": "US Tech 100 slow holding (QQQ)", "other": "Other markets (BestBot doesn't trade them)"}
 COIN_KEYS = {"ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD"}     # BESTBOT+ alt coins (alerts only; 2026-12-09)
 COIN_SLIP_BP = 5.0                              # alt-coin cost a side = half Capital.com's spread + this
 ASSUMED_BP = {"US100": 1.0, "BTCUSD": 10.0, "QQQ": 3.2}     # the backtest's cost a side against the mid (engines US_COST, BTC_COST)
@@ -344,14 +347,15 @@ def market_of(name: str, names: dict) -> str:
     return "other"
 
 
-def real_view(txs: list[dict], names: dict | None = None, limit_usd: float = 0.0) -> dict:
+def real_view(txs: list[dict], names: dict | None = None, limit_usd: float = 0.0, own: set | None = None) -> dict:
     """Per market: closed-trade statistics (non-zero TRADE amounts), fees, the drawdown of the cumulative result
-    (trades and fees in time order) and net P/L, in the account's currency."""
+    (trades and fees in time order) and net P/L, in the account's currency. own: the deals BestBot opened (its order
+    log); with it, BestBot's own closed trades are counted apart from the ones placed by hand."""
     names = names or {}
     rows = sorted((t for t in txs if t.get("transactionType") in CC.TRADING_TX and CC.tx_time(t) is not None),
                   key=CC.tx_time)
     out = {}
-    for key in ("US100", "BTCUSD", "ETHUSD", "XRPUSD", "other"):
+    for key in (*NAMES, "other"):
         mine = [t for t in rows if market_of(t.get("instrumentName", ""), names) == key]
         trades = [CC.tx_amount(t) for t in mine if t.get("transactionType") == "TRADE" and CC.tx_amount(t) != 0]
         fees = sum(CC.tx_amount(t) for t in mine if t.get("transactionType") != "TRADE")
@@ -365,6 +369,9 @@ def real_view(txs: list[dict], names: dict | None = None, limit_usd: float = 0.0
                   "currency": next((t.get("currency") for t in mine if t.get("currency")), ""),
                   "first": CC.tx_time(mine[0]).isoformat(timespec="seconds"),
                   "last": CC.tx_time(mine[-1]).isoformat(timespec="seconds")})
+        if own is not None:
+            v["bestbot"] = stats([CC.tx_amount(t) for t in mine if t.get("transactionType") == "TRADE"
+                                  and CC.tx_amount(t) != 0 and t.get("dealId") in own])
         if limit_usd > 0 and key == "US100":
             v["over_limit"] = sum(1 for p in trades if -p > limit_usd + 1e-9)
         out[key] = v
@@ -428,7 +435,11 @@ def execution_view(log: Path = CC.ORDER_LOG, cfg: dict | None = None) -> dict:
                     "spread_bp_avg": float(np.mean(spread)) if spread else None,
                     "latency_ms_avg": float(np.mean(lat)) if lat else None,
                     "latency_ms_max": float(max(lat)) if lat else None,
-                    "wait_s_avg": float(np.mean(wait)) if wait else None,
+                    "latency_ms_median": float(np.median(lat)) if lat else None,
+                    "latency_ms_p95": float(np.percentile(lat, 95)) if lat else None,
+                    "wait_s_median": float(np.median(wait)) if wait else None,
+                    "wait_s_max": float(max(wait)) if wait else None,
+                    "deals": sorted({r["position_id"] for r in fills if r.get("position_id")}),
                     "risk_usd_max": max(col("risk_usd"), default=None),
                     "stop_checks": {k: sum(1 for r in fills if r.get("stop_check") == k)
                                     for k in ("ok", "unread", "missing", "over the limit")},
@@ -486,7 +497,8 @@ def show(res: dict) -> None:
     if res.get("real_note"):
         print(f"  Your Capital.com trades: {res['real_note']}")
     coins = [k for k in COIN_KEYS.values() if k in model or ((real or {}).get(k) or {}).get("trades")]
-    for key in ("US100", "BTCUSD", *coins):
+    seen = lambda k: ((real or {}).get(k) or {}).get("trades") or k in exe
+    for key in ("US100", "BTCUSD", *coins, *(k for k in ("QQQ", "other") if seen(k))):
         r = (real or {}).get(key) if real else None
         print(f"\n{LABEL[key]}")
         for line in table(key, r, model.get(key), ref.get(key), (r or {}).get("currency", "")):
@@ -497,6 +509,10 @@ def show(res: dict) -> None:
                   f"({r.get('overnight_charges', 0)} charges){worst}"
                   + (f"; {r['over_limit']} closed trade(s) lost more than your per-trade limit" if r.get("over_limit")
                      else ""))
+        if (r or {}).get("bestbot") is not None and r.get("trades"):
+            b = r["bestbot"]
+            print(f"  BestBot opened {b['trades']} of these {r['trades']} trades: {b.get('net', 0.0):+,.2f}; the other "
+                  f"{r['trades'] - b['trades']} were placed by hand: {r['net'] - r['fees'] - b.get('net', 0.0):+,.2f}")
         rf = ref.get(key) or {}
         if key == "US100" and rf:
             x = rf.get("exits", {})
@@ -505,8 +521,8 @@ def show(res: dict) -> None:
                   f"from the entry); out of sample {rf['out_of_sample'].get('win_rate', 0):.0%} winners, average "
                   f"{rf['out_of_sample'].get('avg_r', 0):+.2f}R")
         if key in COIN_KEYS.values():
-            print("  alerts only: BestBot sends no orders for this coin, and the backtest reference covers US Tech 100 "
-                  "and bitcoin only (iteration 29 on the full histories: ether Sharpe 1.00, XRP 0.70)")
+            print("  the phone app places this coin's trades; the backtest reference covers US Tech 100 and bitcoin only "
+                  "(iteration 29 on the full histories: ether Sharpe 1.00, XRP 0.70)")
         if key == "BTCUSD" and rf:
             print(f"  backtest: a trade lasts {rf.get('avg_days', 0):.0f} days on average; per-deal results on Capital.com "
                   "differ, because each resize is a separate deal")
@@ -537,8 +553,9 @@ def show(res: dict) -> None:
                 print(f"  BestBot's orders: {e['orders']} filled; slippage {e['slippage_bp_avg']:+.2f} bp on average "
                       f"(median {e['slippage_bp_median']:+.2f}, worst {e['slippage_bp_worst']:+.2f}; "
                       f"{e['slippage_usd_total']:+,.2f} dollars in total), spread {e['spread_bp_avg']:.2f} bp, "
-                      f"execution {e['latency_ms_avg']:.0f} ms (slowest {e['latency_ms_max']:.0f}), "
-                      f"{e['wait_s_avg']:.0f} s from signal to order")
+                      f"answer from Capital.com in {e['latency_ms_median']:.0f} ms (median; 95% within "
+                      f"{e['latency_ms_p95']:.0f}, slowest {e['latency_ms_max']:.0f}), {e['wait_s_median']:.0f} s from reading "
+                      f"the signal to sending (median; slowest {e['wait_s_max']:.0f})")
                 if e.get("cost_bp_avg") is not None and e.get("assumed_bp"):
                     verdict = ("too few fills to judge yet" if e["measured"] < MIN_FILLS else
                                "within the backtest's assumption" if e["cost_bp_avg"] <= e["assumed_bp"] else
@@ -560,10 +577,10 @@ def show(res: dict) -> None:
               "prices and the backtest's costs, before your real fills.")
 
 
-def compute(api=None, since: date = START, real_note: str = "") -> dict:
+def compute(api=None, since: date = START, real_note: str = "", orders: Path | None = None) -> dict:
     cfg = CC.load_config()
     res = {"run_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "since": since.isoformat(),
-           "reference": load_reference(), "execution": execution_view(cfg=cfg), "real": None, "real_note": real_note}
+           "reference": load_reference(), "execution": execution_view(orders or CC.ORDER_LOG, cfg), "real": None, "real_note": real_note}
     try:
         res["profile"] = json.loads((ROOT / "config" / "bot.json").read_text()).get("profile", "")
     except (OSError, ValueError):
@@ -579,7 +596,8 @@ def compute(api=None, since: date = START, real_note: str = "") -> dict:
                 if epic:
                     names[key] = (api.market(epic).get("instrument") or {}).get("name", "")
             txs = fetch_transactions(api, since)
-            res["real"] = real_view(txs, names, float(cfg.get("max_trade_risk_usd") or 0.0))
+            own = {d for e in res["execution"].values() for d in e["deals"]}
+            res["real"] = real_view(txs, names, float(cfg.get("max_trade_risk_usd") or 0.0), own if orders else None)
             res["hand_vs_alerts"] = hand_vs_alerts(txs, (res.get("model") or {}).get("US100", {}).get("list", []),
                                                    names)
             if not any(v.get("trades") for v in res["real"].values()):
@@ -610,7 +628,10 @@ def main(argv=None) -> None:
             api, note = None, f"not read ({type(e).__name__}: {e})"
     else:
         note = "not read (--offline)"
-    show(compute(api, real_note=note))
+    orders = Path(argv[argv.index("--orders") + 1]) if "--orders" in argv else None
+    if orders and not orders.exists():
+        raise SystemExit(f"{orders} isn't there: share the order log from the phone app and save it to this PC first.")
+    show(compute(api, real_note=note, orders=orders))
 
 
 if __name__ == "__main__":

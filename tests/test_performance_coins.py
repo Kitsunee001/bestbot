@@ -62,3 +62,22 @@ def test_hand_trades_against_the_alerts():
     assert [r["date"] for r in hv["rows"]] == ["2026-12-10", "2026-12-11", "2026-12-14"]
     assert hv["missed"] == ["2026-12-11"] and hv["extra"] == ["2026-12-14"]
     assert hv["both_days"] == 1 and abs(hv["both_alert_usd"] - 0.42) < 1e-12 and abs(hv["both_your_result"] - 0.30) < 1e-12
+
+
+def test_the_phones_order_log_tells_bestbots_trades_from_the_ones_by_hand(tmp_path, capsys):
+    """24 Dec 2026: the account held one BestBot trade among 59, and the report showed them as one result."""
+    import json
+    log = tmp_path / "orders.jsonl"
+    log.write_text(json.dumps({"epic": "US100", "dealStatus": "ACCEPTED", "position_id": "bot-1", "slippage_bp": 0.1,
+                               "spread_bp": 0.7, "slippage_usd": 0.0, "latency_ms": 500, "wait_s": 2.0}))
+    exe = PF.execution_view(log, {"epics": {"us100": "US100"}})
+    tx = lambda name, size, deal: {"instrumentName": name, "size": size, "transactionType": "TRADE",
+                                   "dateUtc": "2026-12-22T20:48:25", "dealId": deal}
+    real = PF.real_view([tx("US Tech 100", "-0.14", "bot-1"), tx("US Tech 100", "-2.11", "hand"),
+                         tx("Gold", "0.44", "hand-2"), tx("Invesco QQQ Trust", "0.10", "fund")],
+                        own=set(exe["US100"]["deals"]))
+    assert real["US100"]["bestbot"]["trades"] == 1 and real["QQQ"]["trades"] == 1
+    PF.show({"real": real, "execution": exe, "reference": None, "model": {}})
+    text = capsys.readouterr().out
+    assert "BestBot opened 1 of these 2 trades: -0.14; the other 1 were placed by hand: -2.11" in text
+    assert "500 ms (median" in text and "Other markets" in text and "slow holding" in text
