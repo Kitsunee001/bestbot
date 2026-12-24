@@ -427,3 +427,19 @@ def test_too_many_requests_is_sent_again_on_the_next_look(tmp_path, monkeypatch)
     http.order, http.confirm = (200, {"dealReference": "o_1"}), {"dealStatus": "ACCEPTED", "level": 43010.0}
     go()
     assert row()["state"] == "filled"
+
+
+def test_a_lost_close_beside_an_unanswered_order_leaves_that_orders_record(tmp_path):
+    """It left a second file that nothing read, and told you to delete it (found 24 December 2026)."""
+    class Lost(Account):
+        def close_position(self, deal_id):
+            raise TimeoutError("read timed out")
+    f, broker, sent = follower(tmp_path, [], broker=Lost(held=[("US100", "D7", "BUY", 0.001)]))
+    folder = tmp_path / "home" / "capital"
+    folder.mkdir(parents=True, exist_ok=True)
+    record = json.dumps({"utc": datetime.now(timezone.utc).isoformat(), "epic": "BTCUSD", "action": "OPEN", "direction": "BUY",
+                         "size": 0.0001, "deal_id": None, "deals": []})
+    (folder / "UNCONFIRMED").write_text(record)
+    assert not f.ex.close_deal("t", "US100", "D7", "end of day")
+    assert (folder / "UNCONFIRMED").read_text() == record and not (folder / "UNCONFIRMED_CLOSE").exists()
+    assert sent[-1][0] == "BestBot: close not confirmed"

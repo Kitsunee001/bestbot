@@ -93,6 +93,7 @@ def test_ether_and_xrp_logged_once_per_bar_and_target():
     assert [r["id"] for r in rows] == ["ETH-USD 2026-12-19", "XRP-USD 2026-12-19", "ETH-USD 2026-12-20",
                                        "XRP-USD 2026-12-20"]
     assert rows[0]["inputs"]["price_file"].endswith("yahoo_ETH-USD.csv")
+    assert rows[0]["computed_utc"] <= rows[0]["logged_utc"] and "data_utc" in rows[0] and "run_id" in rows[0]
 
 
 def test_every_stage_has_its_time(monkeypatch):

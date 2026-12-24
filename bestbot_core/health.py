@@ -34,6 +34,9 @@ def drawdown(r: pd.Series) -> float:
 
 
 def worst_in_backtest(sleeve: str, path: Path = BACKTEST) -> float:
+    if sleeve == "slow_us":                                 # tested in iteration 48, not in this file
+        from bestbot_core import slow_us
+        return slow_us.WORST_DROP
     return float(json.loads(path.read_text())["sleeves"][sleeve]["full"]["max_dd"])
 
 
@@ -61,6 +64,10 @@ def forward_returns(s: dict) -> dict[str, tuple[str, str, pd.Series]]:
                         gap_min=brackets.GAP_MIN if gap else None)
         out["us100"] = ("US Tech 100 brackets", "Q2 US100 brackets + gap filter (1x)" if gap else
                         "Q1 US100 brackets (1x)", since(r))
+    if s.get("slow_us"):
+        from bestbot_core import slow_us
+        tomorrow = pd.Timestamp.now().normalize() + pd.Timedelta(days=1)
+        out["slow_us"] = (slow_us.NAME, "slow_us", since(slow_us.returns(slow_us.closes(tomorrow, refresh=False))))
     return out
 
 

@@ -293,3 +293,23 @@ def test_bitcoin_published_once_a_day_is_followed_once(tmp_path):
     old, broker2, sent2 = follower(tmp_path / "late", [btc(5 / 9, day - timedelta(days=1))])   # 39.6 hours old
     old.step()
     assert broker2.opened == [] and "too old" in sent2[-1][1]
+
+
+def test_a_phone_that_was_off_for_two_days_reaches_the_current_coin_target(tmp_path):
+    """The feed publishes each coin's target again every UTC day, so a phone that missed two days buys on the third,
+    also when the target is the same as on the days it missed, and does nothing about the days in between."""
+    day = NOW.replace(hour=0, minute=0)
+
+    def btc(target, due):
+        return {**intent("bitcoin", target), "id": f"bitcoin {due.isoformat()} {target:+.6f}", "due": due.isoformat(),
+                "utc": (due + timedelta(minutes=6)).isoformat()}
+    feed = [btc(0.0, day - timedelta(days=3)), btc(5 / 9, day - timedelta(days=2)), btc(5 / 9, day - timedelta(days=1))]
+    f, broker, _ = follower(tmp_path, feed[:1])
+    f.clock = lambda: day - timedelta(days=3) + timedelta(hours=8)
+    f.step()                                                            # the last look before the phone went off
+    assert broker.opened == []
+    f.http.intents, f.etag, f.clock = [*feed, btc(5 / 9, day)], None, lambda: NOW
+    f.step()
+    f.etag = None
+    f.step()
+    assert len(broker.opened) == 1 and broker.opened[0]["epic"] == "BTCUSD"

@@ -2,7 +2,7 @@
 
 THE RULE: hold the QQQ fund (it follows the Nasdaq-100) at 1:1, long or cash, no stop-loss. Size = 10% a year divided by
 the yearly volatility of the last 20 daily returns, at most 1, times the share of the account ("slow_us" in
-config/bot.json, 0 = off). Decided once a day at 15:30 New York from closes up to the day before: the test also traded a
+config/bot.json, 0 = off). Decided once a day at 15:30 New York (12:30 on half days) from closes up to the day before: the test also traded a
 full day after its signal. It earns the market's normal rise and predicts nothing.
 
 ONLY WITHOUT AN OVERNIGHT FEE: with Capital.com's leveraged fee the gain is gone, so the phone refuses it unless the
@@ -16,9 +16,10 @@ import math
 import pandas as pd
 
 from bestbot_core.altcoins import FORWARD
+from bot import nyse
 
 KEY, NAME, LOT, WORST_DAY = "QQQ", "US Tech 100 slow holding", 0.01, 0.12        # worst day: 16 March 2020
-TARGET_VOL, DAYS = 0.10, 20
+TARGET_VOL, DAYS, COST, WORST_DROP = 0.10, 20, 3.2e-4, -0.31      # the worst drop of the research backtest on ^NDX
 NY = "America/New_York"
 
 
@@ -28,25 +29,29 @@ def size(closes: pd.Series) -> float:
     return min(1.0, TARGET_VOL / vol) if vol > 0 else 0.0
 
 
-def closes(day: pd.Timestamp) -> pd.Series:
+def closes(day: pd.Timestamp, refresh: bool = True) -> pd.Series:
     """QQQ's daily closes, dividends included, up to the session before `day`."""
     from qtr.data import download_yahoo
-    df = download_yahoo(KEY, start=str((day - pd.Timedelta(days=90)).date()), refresh=True,
+    df = download_yahoo(KEY, start="2026-09-01", refresh=refresh,
                         cache_dir=FORWARD / "slow_us")            # its own copy: other strategies keep years of QQQ
     return df["close"][(df.index < day) & (df["close"] > 0)]
 
 
+def returns(c: pd.Series) -> pd.Series:
+    """Daily returns of the holding at 1:1, as researched: sized after one close, traded at the next, 3.2 bp a side."""
+    held = pd.Series([size(c.iloc[:i + 1]) for i in range(len(c))], c.index).shift(2).fillna(0.0)
+    return held * c.pct_change().fillna(0.0) - held.diff().abs().fillna(0.0) * COST
+
+
 def make_pass(s: dict, A, closes=closes, now=lambda: pd.Timestamp.now(tz="UTC")):
-    from bot import nyse
     from bestbot_core import decisions as D
     usd = s["account_usd"] * s["slow_us"]
 
     def slow_pass(st: dict, out) -> None:
         t = now().tz_convert(NY)
         day = t.tz_localize(None).normalize()
-        # shortcut: nothing on the ~3 half days a year, the size stays as it was; add 12:30 if that ever matters
-        if not (15, 30) <= (t.hour, t.minute) < (15, 55) or st.get("qqq_checked") == str(day.date()) \
-                or not nyse.is_session(day) or nyse.is_early_close(day):
+        h = 12 if nyse.is_early_close(day) else 15          # half an hour before the close, which is at 13:00 on half days
+        if not (h, 30) <= (t.hour, t.minute) < (h, 55) or st.get("qqq_checked") == str(day.date()) or not nyse.is_session(day):
             return
         c = closes(day)
         if not len(c) or c.index[-1] != nyse.previous_session(day):

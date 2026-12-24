@@ -1017,15 +1017,18 @@ class Executor:
             "action": kind, "direction": direction, "size": size, "deal_id": deal_id, "stop_pts": stop_pts,
             "deals": self._deals.get(epic, [])}
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        if kind == "CLOSE" and flag.exists():           # an opening order still unanswered: its record stays, not this one
-            flag = self.state_dir / "UNCONFIRMED_CLOSE"
-        flag.write_text(json.dumps(order))              # before sending: the app can be killed while it waits
+        # an opening order still unanswered: its record stays, and this close needs none. It names one deal, so the next
+        # look simply sees whether that deal is still there and closes it again (2026-12-25: it left a file nothing read)
+        alone = not (kind == "CLOSE" and flag.exists())
+        if alone:
+            flag.write_text(json.dumps(order))          # before sending: the app can be killed while it waits
         sent, t0 = time.time(), time.perf_counter()
         try:
             c = (self.api.close_position(deal_id) if kind == "CLOSE"
                  else self.api.open_position(epic, direction, size, stop_distance=stop_pts, profit_distance=tp_pts))
         except OrderRefused as e:                     # no order exists: nothing to look up, nothing stays blocked
-            flag.unlink(missing_ok=True)
+            if alone:
+                flag.unlink(missing_ok=True)
             self._log({"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                        "state": "refused", "error": str(e)})
             print(f"  {kind} {epic}: refused before it became an order ({e}).")
@@ -1035,16 +1038,22 @@ class Executor:
                        f"Capital.com did not take the order, so nothing was traded: {e}")
             return None
         except Exception as e:                        # outcome unknown: block every order until the user checks
-            flag.write_text(json.dumps({**order, "error": f"{type(e).__name__}: {e}"}))
             self._log({"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                        "state": "unknown", "error": f"{type(e).__name__}: {e}"})
+            if not alone:
+                print(f"  {kind} {epic}: outcome unknown ({e}). The next look checks whether it is still open.")
+                self.alert("BestBot: close not confirmed", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
+                           "BestBot looks again and closes it if it is still open. Check it on Capital.com too.")
+                return None
+            flag.write_text(json.dumps({**order, "error": f"{type(e).__name__}: {e}"}))
             print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until the account shows what happened "
                   f"(BestBot looks after {SETTLE_UNKNOWN_S:.0f} s), or you delete {flag}.")
             self.alert("BestBot: order outcome unknown", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
                        "Every order is blocked until BestBot has read from your account what happened. Check your "
                        "positions on Capital.com too.")
             return None
-        flag.unlink(missing_ok=True)
+        if alone:
+            flag.unlink(missing_ok=True)
         ms = (time.perf_counter() - t0) * 1000.0
         row = {"strategy": name, "epic": epic, "action": kind, "direction": direction, "size": size,
                "dealReference": c.get("dealReference"), "dealStatus": c.get("dealStatus"), "dealId": c.get("dealId"),
