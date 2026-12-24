@@ -303,6 +303,17 @@ def demo_session(make, cfg: dict, plan: dict, folder, wait=time.sleep) -> list[d
     return rows
 
 
+def secret(prompt: str, hidden) -> str:
+    """A hidden answer that really arrived. In Windows' console Ctrl+V types an invisible character in a hidden field
+    instead of pasting: Capital.com then answers a bare "Bad Request" (2026-12-24)."""
+    while True:
+        text = hidden(prompt).strip()
+        if text and text.isprintable():
+            print(f"    {len(text)} characters received.")
+            return text
+        print("    That didn't paste. Copy it again, then RIGHT-CLICK in this window (not Ctrl+V) and press Enter.")
+
+
 def demo_main() -> bool:
     """Asks for the demo account's API details (kept in memory only), then runs the test and saves its report."""
     import json
@@ -312,8 +323,8 @@ def demo_main() -> bool:
           "It sends about 8 of the smallest orders and closes them again. It takes about 2 minutes.\n"
           "Paste the details of an API key made while the DEMO account is selected. The key and the password stay hidden\n"
           "and nothing is saved.\n")
-    env = {"CAPITAL_API_KEY": getpass("  API key: "), "CAPITAL_IDENTIFIER": input("  Capital.com email: "),
-           "CAPITAL_API_PASSWORD": getpass("  The API key's password: ")}
+    env = {"CAPITAL_API_KEY": secret("  API key: ", getpass), "CAPITAL_IDENTIFIER": input("  Capital.com email: ").strip(),
+           "CAPITAL_API_PASSWORD": secret("  The API key's password: ", getpass)}
     if input("  Type YES to start: ").strip().upper() != "YES":
         print("  Nothing was sent.")
         return False
@@ -338,8 +349,8 @@ def live_main(make=CC.CapitalCom, typed=input, hidden=None, env=os.environ, stat
           "Use an API key made while your REAL account is selected. The key and its password stay hidden, and nothing is "
           "saved.\n")
     for _ in range(3):
-        env.update({"CAPITAL_API_KEY": hidden("  API key: ").strip(), "CAPITAL_IDENTIFIER": typed("  Capital.com email: ").strip(),
-                    "CAPITAL_API_PASSWORD": hidden("  The API key's password: ").strip()})
+        env.update({"CAPITAL_API_KEY": secret("  API key: ", hidden), "CAPITAL_IDENTIFIER": typed("  Capital.com email: ").strip(),
+                    "CAPITAL_API_PASSWORD": secret("  The API key's password: ", hidden)})
         api = make("live", env=env)
         try:
             api.login()

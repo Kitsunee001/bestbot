@@ -182,3 +182,11 @@ def test_the_live_test_sends_one_small_order_only_after_the_phrase_and_yes(monke
     done = R.live_main(make=lambda name, env: {"live": api}[name], hidden=lambda p: "x", typed=lambda p: phrase if "RISK" in p
                        else "me", env=env, state=tmp_path / "s", order_log=tmp_path / "o.jsonl", ask=lambda p, t: yes)
     assert [o["size"] for o in api.opened] == sizes and len(api.closed) == len(sizes) and done == bool(sizes)
+
+
+def test_a_failed_paste_is_asked_again(capsys):
+    """Ctrl+V in a hidden Windows console field gives the character 0x16; Capital.com refused it as a bad request."""
+    answers = iter(["\x16", "", " abc123 "])
+    assert R.secret("key: ", lambda p: next(answers)) == "abc123"
+    out = capsys.readouterr().out
+    assert out.count("didn't paste") == 2 and "6 characters" in out and "abc123" not in out
