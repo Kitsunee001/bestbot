@@ -6,6 +6,7 @@ request is a GET, no order method is called, and nothing about the account (bala
 <folder>/markets.json      every market the account lists: spread now, smallest size, margin, overnight fee, hours
 <folder>/US100_1m.csv      US100 minutes, bid and ask, New York sessions, as far back as the server answers (at most 60)
 <folder>/coins_1m.csv      BTCUSD, ETHUSD, XRPUSD around their daily order (00:15-01:15 UTC), last 30 days
+<folder>/oil_15m.csv       OIL_CRUDE, 15-minute bid and ask, as far back as the server answers (at most about 3 years)
 """
 import argparse
 import csv
@@ -35,9 +36,9 @@ def compact(m: dict) -> dict:
             "country": i.get("country"), "guaranteed_stop": i.get("guaranteedStopAllowed"), "updated": s.get("updateTime")}
 
 
-def minutes(api, epic: str, a: datetime, b: datetime) -> list:
+def minutes(api, epic: str, a: datetime, b: datetime, resolution: str = "MINUTE") -> list:
     f = lambda t: t.strftime("%Y-%m-%dT%H:%M:%S")
-    x = api.request("GET", f"/api/v1/prices/{epic}", params={"resolution": "MINUTE", "max": 1000, "from": f(a), "to": f(b)})
+    x = api.request("GET", f"/api/v1/prices/{epic}", params={"resolution": resolution, "max": 1000, "from": f(a), "to": f(b)})
     return [[epic, p["snapshotTimeUTC"], *(p[k][side] for k in ("openPrice", "highPrice", "lowPrice", "closePrice")
                                          for side in ("bid", "ask")), p.get("lastTradedVolume")] for p in x.get("prices", [])]
 
@@ -90,6 +91,17 @@ def main() -> None:
                 print(f"{epic} {t.date()}: {str(e)[:120]}")
                 break
     save(a.folder / "coins_1m.csv", rows)
+    rows, end = [], now
+    for _ in range(110):                                    # 10 days are at most 960 bars; the server gives 1,000
+        try:
+            got = minutes(api, "OIL_CRUDE", end - timedelta(days=10), end, "MINUTE_15")
+        except CC.CapitalError as e:                        # older than the server keeps
+            print(f"OIL_CRUDE before {end.date()}: {str(e)[:120]}")
+            break
+        if not got:
+            break
+        rows, end = rows + got, end - timedelta(days=10)
+    save(a.folder / "oil_15m.csv", sorted({r[1]: r for r in rows}.values(), key=lambda r: r[1]))
 
 
 if __name__ == "__main__":
