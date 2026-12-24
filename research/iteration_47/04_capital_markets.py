@@ -1,9 +1,12 @@
 """Iteration 47: what this Capital.com account offers, and the broker's own bid and ask prices. READS ONLY: every
-request is a GET, no order method is called, and nothing about the account (balance, name, positions) is asked for or saved.
+request is a GET, no order method is called, and of the account only its leverage per kind of market is read (iteration 48:
+QQQ is worth holding only at 1:1); balance, name and positions are never asked for.
 
-  python research/iteration_47/04_capital_markets.py <folder> [--server live|demo]      (credentials: the usual environment variables)
+  python research/iteration_47/04_capital_markets.py <folder> [--server live|demo]      (credentials: the usual environment variables,
+                                                                                    or --ask for a window)
 
 <folder>/markets.json      every market the account lists: spread now, smallest size, margin, overnight fee, hours
+<folder>/qqq.json          QQQ's terms, and the leverage set on the account per kind of market
 <folder>/US100_1m.csv      US100 minutes, bid and ask, New York sessions, as far back as the server answers (at most 60)
 <folder>/coins_1m.csv      BTCUSD, ETHUSD, XRPUSD around their daily order (00:15-01:15 UTC), last 30 days
 <folder>/oil_15m.csv       OIL_CRUDE, 15-minute bid and ask, as far back as the server answers (at most about 3 years)
@@ -55,9 +58,22 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
     ap.add_argument("--server", choices=("live", "demo"), default="live")
+    ap.add_argument("--ask", action="store_true", help="a window asks for the API details and keeps them in memory only")
     a = ap.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
-    api = CC.CapitalCom(a.server)
+    env = None
+    if a.ask:
+        from bot.live_ready import form
+        env = form(f"BestBot: read prices and leverage only ({a.server} account), no orders", "Read")
+        if env is None:
+            raise SystemExit("Nothing was read.")
+    api = CC.CapitalCom(a.server, env=env)
+    found = [m["epic"] for m in api.request("GET", "/api/v1/markets", params={"searchTerm": "QQQ"}).get("markets", [])]
+    terms = [compact(m) for m in api.request("GET", "/api/v1/markets", params={"epics": ",".join(found[:50])}
+                                             ).get("marketDetails", [])] if found else []
+    lev = {k: (v or {}).get("current") for k, v in (api.preferences().get("leverages") or {}).items()}
+    (a.folder / "qqq.json").write_text(json.dumps({"server": a.server, "markets": terms, "leverage": lev}, indent=1))
+    print(f"qqq.json: {len(terms)} markets match QQQ; leverage for shares {lev.get('SHARES')}:1", flush=True)
     listed = [m["epic"] for m in api.request("GET", "/api/v1/markets").get("markets", [])]
     out = []
     for k in range(0, len(listed), 50):
