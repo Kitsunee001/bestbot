@@ -1,0 +1,30 @@
+# Temporary (iteration 47): times ways to set up and fetch on GitHub's machines. Reads prices only; saves nothing.
+name: Speed probe
+on:
+  push:
+    branches: [claude/speed-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: {n: [1, 2, 3, 4, 5, 6]}
+    steps:
+      - uses: actions/checkout@v4
+      - name: A today, setup-python
+        uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - name: A today, pip install
+        run: pip install -r requirements.txt -c requirements.lock
+      - name: B ready-made environment, restore
+        id: env
+        uses: actions/cache@v4
+        with: {path: /tmp/env, key: "env-${{ hashFiles('requirements.lock') }}"}
+      - name: B ready-made environment, build when absent
+        if: steps.env.outputs.cache-hit != 'true'
+        run: python -m venv /tmp/env && /tmp/env/bin/pip install -q -r requirements.txt -c requirements.lock
+      - name: Measure
+        run: python tools/speed_probe.py

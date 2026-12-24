@@ -129,7 +129,7 @@ def test_month_end_buys_only_the_lagging_index():
     title, body = ends[0][:2]
     assert title == "Month-end: BUY US 500 before the 16:00 close"
     assert "US 500 -3.5%, US Tech 100 -1.5%" in body and "1/2 each" in body and "hedging" not in body
-    assert "US 500 0.07 (about $476)" in body and "iteration 34, PASS" in body
+    assert "US 500 0.07 (about $476)" in body and "iteration 34, NOT PROVEN" in body
     assert ends[1][0] == "Month-end: SELL US 500 before 16:00 New York"
     assert st["events_legs"]["monthend 2026-12-31"] == ["US500"]
 
