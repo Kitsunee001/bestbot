@@ -58,7 +58,7 @@ def model_returns(s: dict, rows: dict | None = None) -> pd.Series:
     from bestbot_core import health
     rows = health.forward_returns(s) if rows is None else rows
     w = {"btc": s["w_btc"] * s["lev_btc"], "alts": sum((s.get("alt_coins") or {}).values()),
-         "us100": s.get("w_us", 1 - s["w_btc"]) * s["lev_us"]}
+         "us100": s.get("w_us", 1 - s["w_btc"]) * s["lev_us"], "slow_us": s.get("slow_us", 0.0)}
     parts = [r * w[k] for k, (_n, _b, r) in rows.items() if k in w and len(r)]
     if not parts:
         return pd.Series(dtype=float)

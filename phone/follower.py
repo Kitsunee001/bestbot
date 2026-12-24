@@ -274,7 +274,7 @@ class Follower:
 
     def skipped(self, news: bool, name: str, due: datetime, why: str) -> None:
         self.ex._log({"strategy": name, "skipped": [why]})
-        if news:                                        # bitcoin's unchanged decision is published again every 30 minutes
+        if news:                                        # a coin's unchanged decision is published again every day
             self.notify(f"BestBot didn't trade: {name}", f"Signal of {due:%d %b %H:%M} UTC: {why}")
 
     def step(self) -> None:

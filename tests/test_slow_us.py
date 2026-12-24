@@ -76,7 +76,37 @@ def test_one_order_a_day_with_the_reserve_and_its_inputs(hosted):
     assert rows[0]["values"]["units"] == pytest.approx(np.floor(got[0]["target"] * 40 / 690 * 100) / 100)
 
 
-def test_nothing_on_a_half_day_a_holiday_or_without_yesterdays_close(hosted):
+def test_a_half_day_decides_half_an_hour_before_its_close(hosted, monkeypatch):
+    A, now, rows, c = hosted
+    monkeypatch.setattr(U.nyse, "is_early_close", lambda d: True)
+    st = {}
+    for t in ("2026-12-16 12:05", "2026-12-16 12:36", "2026-12-16 15:36"):
+        now[0] = pd.Timestamp(t, tz="America/New_York")
+        A.btc_pass(st, Out(), 9.0, now[0].tz_convert("UTC"))
+    assert len(intents.load()) == len(rows) == 1 and st["qqq_checked"] == "2026-12-16"
+    A.btc_pass({}, Out(), 9.0, now[0].tz_convert("UTC"))            # after the close, even if nothing was decided
+    assert len(rows) == 1
+
+
+def test_the_model_returns_are_the_researched_ones():
+    """Size after one close, traded at the next, so it earns from the day after that (iteration 48, index48.book)."""
+    c = prices(60)
+    size = (0.10 / (c.pct_change().rolling(20).std() * 252 ** 0.5)).clip(upper=1).fillna(0)
+    held = size.shift(2).fillna(0.0)
+    want = held * c.pct_change().fillna(0) - U.COST * held.diff().abs().fillna(0)
+    assert np.allclose(U.returns(c), want) and (U.returns(c) != 0).sum() > 30
+
+
+def test_the_portfolio_halt_counts_the_holding():
+    r = pd.Series([-0.10], [pd.Timestamp("2026-12-16")])
+    from bestbot_core import portfolio_risk
+    s = {"w_btc": 0.45, "lev_btc": 1, "w_us": 0.4, "lev_us": 5, "slow_us": 0.4}
+    assert portfolio_risk.model_returns(s, {"slow_us": ("", "", r)}).iloc[0] == pytest.approx(-0.04)
+    from bestbot_core import health
+    assert health.worst_in_backtest("slow_us") == U.WORST_DROP
+
+
+def test_nothing_after_a_half_day_on_a_holiday_or_without_yesterdays_close(hosted):
     A, now, rows, c = hosted
     for t in ("2026-12-24 15:36", "2026-12-25 15:36", "2026-12-17 15:36"):       # c ends on the 15th
         now[0] = pd.Timestamp(t, tz="America/New_York")
