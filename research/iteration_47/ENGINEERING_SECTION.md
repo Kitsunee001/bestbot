@@ -111,9 +111,9 @@ Over those 478 sessions, the first signal of each day held until 15:30 earned 1.
 In pull request 9, new in this iteration:
 - the three new times in the decision log;
 - the corrected explanation of iteration 42's data claim;
-- **the holiday and month-end alerts now say NOT PROVEN** instead of PASS, because the research found +3 and -6 bp a trade in 2001 to 2009, years not used before. They stay alerts without orders.
+- **the holiday, month-end and Fed-day alerts now say NOT PROVEN** instead of PASS. The research found +3 and -6 bp a trade for the first two in 2001 to 2009, years not used before. The Fed-day trade made +11 bp since 2023, but over only 21 trades (t 0.76). They stay alerts without orders.
 
-The research found nothing else that passed, so no strategy changed.
+The research found nothing that passed, so no strategy changed. **The live US Tech 100 rule isn't a proven edge either:** since 2023 the same rule loses after costs on US 500, Germany 40, Japan 225 and UK 100.
 
 ## Exact configuration
 

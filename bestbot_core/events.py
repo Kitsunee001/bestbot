@@ -1,7 +1,8 @@
 """Fed-day, pre-holiday and month-end trade alerts (2026-12-14; the user: "add anything that would give me more of an edge").
 
 THE RULES. They come from quant-trend-research iteration 33 (research/new33/10_untested.py), 2010-2026, with Capital.com
-costs. Pre-holiday and month-end lost their PASS in iteration 47: +3 and -6 bp a trade in 2001-2009, years not used before. Sharpe for 2010-18 / 2019-22 / 2023-26:
+costs. All alerts say NOT PROVEN since iteration 47: pre-holiday and month-end made +3 and -6 bp a trade in 2001-2009,
+years not used before, and Fed day +11 bp since 2023 over 21 trades (t 0.76). Sharpe for 2010-18 / 2019-22 / 2023-26:
   PRE-FOMC (Lucca & Moench 2015): buy US 500 and US Tech 100 (half each) before the 16:00 New York close on the
     session before each scheduled Fed decision. Sell before 14:00 New York on decision day; the statement comes at
     14:00. 0.61 / 1.26 / 0.49. About +0.2% a trade. Worst trade since 2010: -1.7%.
@@ -44,12 +45,11 @@ FOMC = [pd.Timestamp(d) for d in ("2027-01-27", "2027-03-17", "2027-04-28", "202
                                   "2027-09-15", "2027-10-27", "2027-11-17", "2028-01-26")]   # 2028-01-26: tentative
 RULES = {"fomc": {"name": "Fed day", "legs": ("US500", "US100"), "worst": 0.0172,
                   "why": "Stocks have tended to rise in the hours before a scheduled Fed decision"},
-         "holiday": {"name": "Pre-holiday", "legs": ("US500", "US100", "US2000", "US30"), "worst": 0.0342, "verdict": "NOT PROVEN",
+         "holiday": {"name": "Pre-holiday", "legs": ("US500", "US100", "US2000", "US30"), "worst": 0.0342,
                      "why": "Stocks have tended to rise on the last session before a market holiday"},
          "monthend": {"name": "Month-end", "legs": ("US500", "US100"), "worst": 0.0518, "it": 34,
-                      "verdict": "NOT PROVEN",
                       "why": "Stocks lag bonds this month, and pension funds tend to rebalance into stocks at month-end"},
-         "tom": {"name": "Turn of the month", "legs": ("US500",), "worst": 0.0637, "it": 38, "verdict": "NOT PROVEN",
+         "tom": {"name": "Turn of the month", "legs": ("US500",), "worst": 0.0637, "it": 38,
                  "why": "Stocks have tended to rise over the first sessions of a new month"}}
 LAG = -0.02                                         # month-end: the index trails IEF by more than 2% month to date
 LABEL = {"US500": "US 500", "US100": "US Tech 100", "US2000": "US Russell 2000", "US30": "US Wall Street 30 (Dow)"}
@@ -183,7 +183,7 @@ def entry_message(t: dict, usd: float, levels: dict, legs=None, note: str = "") 
     first = "Close any US Tech 100 bracket trade still open first (it ends at the close anyway). "
     title = f"{r['name']}: BUY {names} before the {hhmm(c)} close"
     split = "split equally" if len(r["legs"]) == len(legs) else f"1/{len(r['legs'])} each"
-    body = (f"{r['why']}{note} (iteration {r.get('it', 33)}, {r.get('verdict', 'PASS')}). Buy before {hhmm(c)} New York today ({paris(t['entry'], c)} Paris). {first}"
+    body = (f"{r['why']}{note} (iteration {r.get('it', 33)}, NOT PROVEN). Buy before {hhmm(c)} New York today ({paris(t['entry'], c)} Paris). {first}"
             f"{sell}; BestBot will remind you. Size (your US Tech 100 money, ${usd:,.0f}, {split}): {size}. "
             f"{worst} Held {nights} night{'s' if nights > 1 else ''}: about 0.02% of the position a night in "
             f"overnight fees if your index leverage is above 1:1, nothing at 1:1.{hedge} {FOOT}")
