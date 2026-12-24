@@ -10,7 +10,22 @@ YES and three separate switches. This is research, not investment advice.*
   - With `"us100_exits": "bracket"` (the current setting), each trade carries a stop-loss 1 sigma from the entry and a take-profit at 3 times that distance, and exits only at one of them or at the close.
   - **1:3 means risking 1 to aim for 3. It is not a 3x return.** In the backtest, most trades ended at the stop-loss or at the 16:00 close; see menu 10 for the exact shares and the average result per trade.
 
+## How good is it? (December 2026)
+Backtests after costs, with the corrected engine (iterations 45 to 48). They aren't your account's results.
+
+| Since January 2023 | A year | Sharpe | Worst drop |
+|---|---|---|---|
+| All live strategies together (BESTBOT+ below) | +17.9% | 1.14 (90% range 0.12 to 2.04) | −25% |
+| US Tech 100 alone at 1:1, 6 minutes late | +2.9% | 0.57 (90% range −0.33 to 1.45) | −10% |
+
+- **Most of it came in 2023 and 2024.** 2025 lost 14%.
+- **US Tech 100 isn't a proven edge.** Zero is inside its range, and the same rule loses after costs on US 500, Germany 40, Japan 225 and UK 100.
+- **Never quote +17.7% for US Tech 100.** That older figure was another rule: 5:1, instant entry and no gap filter.
+- **No broker results yet.** Real fills, spread and slippage haven't been measured. `python -m bestbot_core.telemetry --orders <order log>` shows them by market, strategy and hour once there are some.
+
 ## Leverage profiles
+**These tables are from 7 December 2026, before the engine was corrected.** They show another rule than the live one, and too low a fee for bitcoin above 1:1. Use the section above.
+
 The profiles were chosen on 2015–2020 data only. See `BACKTEST_REPORT.md` for every period, the risk across start
 dates and each strategy's leverage curve.
 
@@ -60,7 +75,7 @@ After the review of every strategy that worked (`ALL_STRATEGIES.md`, menu 13), B
 - **Ether and XRP:** 7.5% each, on the same trend rule at 1:1. Since 2026-12-18 the phone app places these orders (the PC still only alerts), without a stop-loss and under the same worst-day cap as bitcoin. Each alert gives the size in Capital.com's minimum steps (0.001 ETH, 1 XRP) and what a repeat of the coin's worst day would cost.
 - **US Tech 100 brackets:** 40% at 5:1, with the **opening-gap filter**. A trade is alerted only when the day's opening gap points its way by more than 0.12%, which keeps about 60% of trades.
 
-**Backtest, 2010–26** (in-sample, so paper is the real test):
+**Backtest, 2010–26** (in-sample, and from before the engine was corrected; see "How good is it?"):
 - BESTBOT+: Sharpe 1.59, +29.1% a year, worst drop −19%.
 - The previous setup: Sharpe 1.37, +30.1% a year, worst drop −23%.
 
@@ -191,4 +206,6 @@ All of these are set in `config\capital.json`. Menu 5 shows the current values.
 - **`data\`:** the data snapshots and saved minute bars.
 - **`results\`:** the backtest results and the experiment log.
 - **`deploy\`:** the server files.
+- **`research\iteration_47\`, `research\iteration_48\`:** the newest execution and data tests, with their plans, results and reports.
+- **`logs\decisions\`:** every decision with its exact inputs and the time of each stage. `replay()` in `bestbot_core\decisions.py` recalculates a saved US Tech 100 decision.
 - **Rebuild the exe** after code changes with `..\quant-trend-research\.venv\Scripts\python tools\build_exe.py`.
