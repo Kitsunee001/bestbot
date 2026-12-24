@@ -27,5 +27,20 @@
    "QQQ": 143,
    "^NDX": 145
   }
- }
+ },
+ "agreement with HistData": {
+  "sessions": 412,
+  "last": "2026-11-13",
+  "checks": 2472,
+  "QQQ": 0.9806,
+  "^NDX": 0.9482,
+  "only QQQ agrees": 95,
+  "only ^NDX agrees": 15,
+  "McNemar p": 0.0
+ },
+ "HistData against Yahoo's index, bp [median, 95%, worst]": [
+  0.8,
+  3.5,
+  42.2
+ ]
 }
