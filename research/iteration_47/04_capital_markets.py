@@ -14,6 +14,7 @@ QQQ is worth holding only at 1:1); balance, name and positions are never asked f
 import argparse
 import csv
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -61,7 +62,7 @@ def main() -> None:
     ap.add_argument("--ask", action="store_true", help="a window asks for the API details and keeps them in memory only")
     a = ap.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
-    env = None
+    env = os.environ
     if a.ask:
         from bot.live_ready import form
         env = form(f"BestBot: read prices and leverage only ({a.server} account), no orders", "Read")
