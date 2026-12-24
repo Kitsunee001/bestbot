@@ -303,31 +303,59 @@ def demo_session(make, cfg: dict, plan: dict, folder, wait=time.sleep) -> list[d
     return rows
 
 
-def secret(prompt: str, hidden) -> str:
-    """A hidden answer that really arrived. In Windows' console Ctrl+V types an invisible character in a hidden field
-    instead of pasting: Capital.com then answers a bare "Bad Request" (2026-12-24)."""
-    while True:
-        text = hidden(prompt).strip()
-        if text and text.isprintable():
-            print(f"    {len(text)} characters received.")
-            return text
-        print("    That didn't paste. Copy it again, then RIGHT-CLICK in this window (not Ctrl+V) and press Enter.")
+def form(title: str, button: str) -> dict | None:
+    """The three API details in a normal window, where Ctrl+V and the mouse paste as everywhere else (console fields
+    lost two pastes on 2026-12-24). None: closed without starting. Raises when this computer has no window system."""
+    import tkinter as tk
+    root, got = tk.Tk(), {}
+    root.title(title)
+    root.attributes("-topmost", True)
+    show = tk.BooleanVar(root, False)
+    boxes = {}
+    for i, (key, label) in enumerate((("CAPITAL_API_KEY", "API key"), ("CAPITAL_IDENTIFIER", "Capital.com email"),
+                                      ("CAPITAL_API_PASSWORD", "The API key's password"))):
+        tk.Label(root, text=label, anchor="w").grid(row=i, column=0, sticky="w", padx=12, pady=6)
+        boxes[key] = tk.Entry(root, width=44, show="" if key == "CAPITAL_IDENTIFIER" else "*")
+        boxes[key].grid(row=i, column=1, padx=12, pady=6)
+    note = tk.Label(root, text="Kept in memory only, never saved.", anchor="w")
+    note.grid(row=4, column=0, columnspan=2, sticky="w", padx=12)
+
+    def toggle():
+        for key in ("CAPITAL_API_KEY", "CAPITAL_API_PASSWORD"):
+            boxes[key].config(show="" if show.get() else "*")
+
+    def start():
+        values = {k: b.get().strip() for k, b in boxes.items()}
+        if not all(v and v.isprintable() for v in values.values()):
+            note.config(text="Fill in all three fields first.", fg="red")
+            return
+        got.update(values)
+        root.destroy()
+
+    tk.Checkbutton(root, text="Show what I pasted", variable=show, command=toggle).grid(row=3, column=1, sticky="w", padx=8)
+    tk.Button(root, text=button, command=start).grid(row=5, column=1, sticky="e", padx=12, pady=12)
+    boxes["CAPITAL_API_KEY"].focus_set()
+    root.mainloop()
+    return got or None
 
 
 def demo_main() -> bool:
     """Asks for the demo account's API details (kept in memory only), then runs the test and saves its report."""
     import json
-    from getpass import getpass
     from bestbot_core import live
     print("Capital.com DEMO account test. It uses practice money only and never the real account.\n"
           "It sends about 8 of the smallest orders and closes them again. It takes about 2 minutes.\n"
-          "Paste the details of an API key made while the DEMO account is selected. The key and the password stay hidden\n"
-          "and nothing is saved.\n")
-    env = {"CAPITAL_API_KEY": secret("  API key: ", getpass), "CAPITAL_IDENTIFIER": input("  Capital.com email: ").strip(),
-           "CAPITAL_API_PASSWORD": secret("  The API key's password: ", getpass)}
-    if input("  Type YES to start: ").strip().upper() != "YES":
-        print("  Nothing was sent.")
-        return False
+          "Fill in the small window with an API key made while the DEMO account is selected. Nothing is saved.\n")
+    while True:
+        env = form("BestBot demo test (practice money)", "Start the demo test")
+        if env is None:
+            print("  Nothing was sent.")
+            return False
+        try:
+            CC.CapitalCom("demo", env=env).login()
+            break
+        except CC.CapitalError as e:                            # the form comes back; Capital.com allows 20 logins in 5 minutes
+            print(f"  {e}\n  Check the three fields and try again, or close the window.")
     now = datetime.now(timezone.utc)
     folder = CC.ROOT / "logs" / "demo_test" / f"{now:%Y%m%d_%H%M%S}"
     folder.mkdir(parents=True)
@@ -342,15 +370,18 @@ def live_main(make=CC.CapitalCom, typed=input, hidden=None, env=os.environ, stat
     """One smallest order on the REAL account, opened and closed (the owner's choice on 2026-12-24: no demo first). It asks for
     the API details and keeps them in this program's memory only; the phrase and the YES are typed by the account's owner.
     The switches in config/live_execution.json stay off: this turns them on for itself alone."""
-    from getpass import getpass
     from bestbot_core import live
-    hidden = hidden or getpass
     print("ONE SMALL REAL-MONEY ORDER, opened and closed again after about 5 seconds.\n"
           "Use an API key made while your REAL account is selected. The key and its password stay hidden, and nothing is "
           "saved.\n")
     for _ in range(3):
-        env.update({"CAPITAL_API_KEY": secret("  API key: ", hidden), "CAPITAL_IDENTIFIER": typed("  Capital.com email: ").strip(),
-                    "CAPITAL_API_PASSWORD": secret("  The API key's password: ", hidden)})
+        got = form("BestBot REAL MONEY test: one smallest order", "Log in") if hidden is None else {
+            "CAPITAL_API_KEY": hidden("  API key: ").strip(), "CAPITAL_IDENTIFIER": typed("  Capital.com email: ").strip(),
+            "CAPITAL_API_PASSWORD": hidden("  The API key's password: ").strip()}
+        if got is None:
+            print("  Nothing was sent.")
+            return False
+        env.update(got)
         api = make("live", env=env)
         try:
             api.login()

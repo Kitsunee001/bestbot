@@ -184,9 +184,23 @@ def test_the_live_test_sends_one_small_order_only_after_the_phrase_and_yes(monke
     assert [o["size"] for o in api.opened] == sizes and len(api.closed) == len(sizes) and done == bool(sizes)
 
 
-def test_a_failed_paste_is_asked_again(capsys):
-    """Ctrl+V in a hidden Windows console field gives the character 0x16; Capital.com refused it as a bad request."""
-    answers = iter(["\x16", "", " abc123 "])
-    assert R.secret("key: ", lambda p: next(answers)) == "abc123"
-    out = capsys.readouterr().out
-    assert out.count("didn't paste") == 2 and "6 characters" in out and "abc123" not in out
+def test_the_form_takes_only_three_real_answers(monkeypatch):
+    """The window of the order tests, driven as a person would (it needs a screen: skipped where there is none)."""
+    tk = pytest.importorskip("tkinter")
+    seen = []
+
+    def person(root):
+        entries = [w for w in root.winfo_children() if isinstance(w, tk.Entry)]
+        button = next(w for w in root.winfo_children() if type(w) is tk.Button)
+        entries[0].insert(0, "\x16"), entries[1].insert(0, "a@b.c"), entries[2].insert(0, "pw")
+        button.invoke()                                             # the invisible Ctrl+V character isn't a key
+        seen.append(root.winfo_exists())
+        entries[0].delete(0, "end"), entries[0].insert(0, " key ")
+        button.invoke()
+
+    monkeypatch.setattr(tk.Tk, "mainloop", person)
+    try:
+        got = R.form("t", "Start")
+    except tk.TclError:
+        pytest.skip("no screen")
+    assert seen == [1] and got == {"CAPITAL_API_KEY": "key", "CAPITAL_IDENTIFIER": "a@b.c", "CAPITAL_API_PASSWORD": "pw"}
