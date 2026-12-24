@@ -74,6 +74,10 @@ After the review of every strategy that worked (`ALL_STRATEGIES.md`, menu 13), B
 - **Bitcoin trend:** 45% of the account at 1:1.
 - **Ether and XRP:** 7.5% each, on the same trend rule at 1:1. Since 2026-12-18 the phone app places these orders (the PC still only alerts), without a stop-loss and under the same worst-day cap as bitcoin. Each alert gives the size in Capital.com's minimum steps (0.001 ETH, 1 XRP) and what a repeat of the coin's worst day would cost.
 - **US Tech 100 brackets:** 40% at 5:1, with the **opening-gap filter**. A trade is alerted only when the day's opening gap points its way by more than 0.12%, which keeps about 60% of trades.
+- **US Tech 100 slow holding: built, switched OFF** (`"slow_us": 0` in `config/bot.json`; your choice of 2026-12-24 is up to 40%). It holds the QQQ fund at 1:1 and holds less when prices swing more: 10% divided by the yearly volatility of the last 20 days, at most 1. It decides once a day at 15:30 New York from closes up to the day before.
+  - It passed iteration 48: better than plain holding for the risk taken on 4 of 5 other indices. It earns the market's normal rise, doesn't predict prices, and adds loss in a falling market.
+  - It is worth it only without an overnight fee, so the phone refuses it unless your leverage for shares is 1:1. It uses only cash the other strategies leave free. The smallest order is 0.01 QQQ (about $7), so at $20 it almost never buys.
+  - Before switching it on: phone app 1.10, QQQ tradable on your account, shares at 1:1, and one night held without a fee.
 
 **Backtest, 2010–26** (in-sample, and from before the engine was corrected; see "How good is it?"):
 - BESTBOT+: Sharpe 1.59, +29.1% a year, worst drop −19%.

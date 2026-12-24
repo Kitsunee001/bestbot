@@ -64,10 +64,11 @@ Menu 13 (`BestBot.exe all`) shows:
 ## What BestBot does now
 - **Live since 2026-12-07 (your decision): BESTBOT+.** The settings are in `config/bot.json`:
   - bitcoin trend at 45% of the account (`"btc_weight": 0.45`);
-  - ether and XRP on the same rule at 7.5% each (`"alt_coins"`). These are alerts only: you place those trades yourself, because BestBot's order safeguards allow only bitcoin without a stop-loss;
+  - ether and XRP on the same rule at 7.5% each (`"alt_coins"`). The phone app has placed these orders since 2026-12-18; the PC only alerts;
   - US Tech 100 brackets at 40% with the opening-gap filter (`"us100_gap_filter": true`).
 
   To go back, delete those three settings.
+- **Built on 2026-12-24, switched off: the slow US Tech 100 holding** (`"slow_us"`, iteration 48's S3, `bestbot_core/slow_us.py`). It waits for proof on your account that QQQ costs no overnight fee at 1:1. See the README.
 - **Since 2026-12-14 (your go-ahead): Fed-day, pre-holiday and month-end alerts** (N1-N3). Alerts only, no stop-loss (as tested); `"event_alerts": false` turns them off. The Fed dates run to 2028-01-26; a warning comes 60 days before they run out.
 - **Menu 13:**
   - every computed strategy's target after each close (P2–P5, Q8), with sizes for your account;

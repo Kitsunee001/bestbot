@@ -96,7 +96,8 @@ DEFAULTS = {"mode": "demo", "epics": {"bitcoin": "", "us100": ""}, "max_order_us
             "auto_trade": False,
             "us100_stop_sigma": 0, "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0,
             "btc_stress_drop_pct": 39.0, "max_btc_stress_loss_usd": 10.0}
-COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0}   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
+COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0,   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
+                      "QQQ": 12.0}                        # the slow holding (bestbot_core/slow_us.py): 16 Mar 2020
 MAX_MOVE = {"us100": 0.002}     # an opening order isn't sent when the price moved more than this since it was sized: half
 MAX_MOVE_COIN = 0.01            # of a usual US Tech 100 stop, and 1% for the coins
 DOUBLE_WATCH_S = 600            # how long after a fill to look for another device's same order
@@ -760,14 +761,16 @@ class Executor:
         return self._leverages[1]
 
     def before_order(self, epic: str, size: float, held: float, price: float, lot: float, risk: float,
-                     rules: dict) -> tuple[dict, str | None]:
+                     rules: dict, closing: float = 0.0) -> tuple[dict, str | None]:
         """(everything an opening order commits, why it isn't sent or None). Uses what was already read, except the
-        account when no loss limit read it."""
+        account when no loss limit read it. closing: units this same order closes first; their margin is free by then
+        (without it, making a position smaller on a full account closed all of it and opened nothing, 2026-12-24)."""
         if not self.account:
             self.equity()
         eq, usd = self.account["equity"], size * lot * price
         pct = rules.get("_margin_pct")
-        kind = "INDICES" if epic == (self.cfg.get("epics") or {}).get("us100") else "CRYPTOCURRENCIES"
+        key = next((k for k, e in (self.cfg.get("epics") or {}).items() if e == epic), None)
+        kind = {"us100": "INDICES", "QQQ": "SHARES"}.get(key, "CRYPTOCURRENCIES")
         out = {"market": epic, "balance": round(eq, 2), "currency": self.account.get("currency"),
                "configured_balance": self.cfg.get("account_usd"), "leverage_on_account": self.leverages().get(kind),
                "notional": round(usd, 2), "margin": round(usd * pct / 100, 2) if pct else None,
@@ -777,8 +780,9 @@ class Executor:
         if plan and eq < (1 - BALANCE_GAP) * float(plan):
             return out, (f"BestBot plans with {float(plan):,.2f} (account_usd in config/bot.json) but the account holds "
                          f"{eq:,.2f}, so its positions would be too large")
-        if out["margin"] is not None and free is not None and out["margin"] > float(free):
-            return out, f"the margin, {out['margin']:,.2f}, is more than the {float(free):,.2f} available"
+        room = float(free or 0.0) + closing * lot * price * (pct or 0.0) / 100
+        if out["margin"] is not None and free is not None and out["margin"] > room:
+            return out, f"the margin, {out['margin']:,.2f}, is more than the {room:,.2f} available"
         return out, None
 
     @staticmethod
@@ -881,7 +885,8 @@ class Executor:
             if size <= 0:
                 print(f"  {name}: no new position: {text}.")
                 continue
-            before, why = self.before_order(epic, size, held, mid, lot, risk, rules)
+            before, why = self.before_order(epic, size, held, mid, lot, risk, rules,
+                                            abs(net) if closes else 0.0)
             if why:
                 self._log({"strategy": name, "epic": epic, "before_order": before, "skipped": [why]})
                 print(f"  {name}: no new position: {why}.")

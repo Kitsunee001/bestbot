@@ -33,7 +33,7 @@ _s = importlib.util.spec_from_file_location("tick_delays", ROOT / "research" / "
 TD = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(TD)
 
-FILL = 3
+FILL = 3                                                # one process: a busy month of ticks needs about 2 GB
 VERSIONS = {**{f"before {x}": (x, FILL - x) for x in (2, 5, 10, 30, 60)}, **{f"after {y}": (0, y) for y in (0, 1, 3, 5, 10, 20, 381)}}
 
 
@@ -108,7 +108,7 @@ def main(cache: Path) -> None:
     have = {f.stem[-6:] for f in cache.glob("NSXUSD_T_*.zip")}
     groups = [np.flatnonzero(at.strftime("%Y%m") == m) for m in sorted(set(at[at >= "2019-01-01"].strftime("%Y%m")) & have)]
     rows, early = [], {}
-    with ProcessPoolExecutor(3) as ex:
+    with ProcessPoolExecutor(1) as ex:
         for o, e in ex.map(month, [(d, g, inputs, cache) for g in groups]):
             rows += o
             for v, (n, c) in e.items():

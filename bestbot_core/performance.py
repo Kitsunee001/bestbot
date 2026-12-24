@@ -57,7 +57,7 @@ NAMES = {"US100": ("us tech 100", "us100", "nasdaq"), "BTCUSD": ("bitcoin", "btc
 LABEL = {"US100": "US Tech 100", "BTCUSD": "Bitcoin", "ETHUSD": "Ether", "XRPUSD": "XRP"}
 COIN_KEYS = {"ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD"}     # BESTBOT+ alt coins (alerts only; 2026-12-09)
 COIN_SLIP_BP = 5.0                              # alt-coin cost a side = half Capital.com's spread + this
-ASSUMED_BP = {"US100": 1.0, "BTCUSD": 10.0}     # the backtest's cost a side against the mid (engines US_COST, BTC_COST)
+ASSUMED_BP = {"US100": 1.0, "BTCUSD": 10.0, "QQQ": 3.2}     # the backtest's cost a side against the mid (engines US_COST, BTC_COST)
 MIN_FILLS = 30                                  # fills before the live cost says much about the backtest's assumption
 
 

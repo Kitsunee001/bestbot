@@ -98,8 +98,10 @@ def install(A, s: dict) -> None:
             # Bitcoin, ether and XRP decide once a day, but every hosted run repeats them (2026-12-19: 20-26 identical
             # intents a day each, every one a login and three reads on the phone). Their due time is the UTC day, so a
             # repeat has the same id and isn't published again; a new target, or the next day, still is.
-            due = now.floor("D") if key != "us100" else now
-            safely(lambda: record(key, target, usd, reason, due, stop_frac, None, spread.get(key)))
+            due = now if key == "us100" else now.floor("30min" if key == "QQQ" else "D")
+            # the slow QQQ holding never takes the margin of a US Tech 100 trade (bestbot_core/slow_us.py)
+            more = {"reserve_usd": round(s["us100_usd"] / s["lev_us"], 2)} if key == "QQQ" else {}
+            safely(lambda: record(key, target, usd, reason, due, stop_frac, None, spread.get(key), **more))
         return trade(ex, key, name, target, usd, reason, stop_frac)
 
     def entry(new, usd, info, stop_k, target_r):

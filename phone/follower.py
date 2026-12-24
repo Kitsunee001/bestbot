@@ -35,9 +35,12 @@ FEED = f"https://api.github.com/repos/{REPO}/contents/state/trades.json"
 HALT = f"https://raw.githubusercontent.com/{REPO}/main/state/portfolio_halt.json"     # not counted by GitHub's limit
 RAW = f"https://raw.githubusercontent.com/{REPO}/main/state/trades.json"      # fallback, cached up to 5 minutes
 HEADERS = {"Accept": "application/vnd.github.raw+json", "User-Agent": "BestBot-phone"}
-EPICS = {"bitcoin": "BTCUSD", "us100": "US100", "ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD"}   # ether, XRP: 2026-12-18
-NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum", "ETH-USD": "Ether trend", "XRP-USD": "XRP trend"}
-MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "coin": timedelta(hours=20)}
+EPICS = {"bitcoin": "BTCUSD", "us100": "US100", "ETH-USD": "ETHUSD", "XRP-USD": "XRPUSD",
+         "QQQ": "QQQ"}                          # ether, XRP: 2026-12-18; QQQ, the slow holding: 2026-12-24
+NAMES = {"bitcoin": "Bitcoin trend", "us100": "US Tech 100 momentum", "ETH-USD": "Ether trend", "XRP-USD": "XRP trend",
+         "QQQ": "US Tech 100 slow holding"}
+MAX_AGE = {"entry": timedelta(minutes=20), "exit": timedelta(hours=12), "coin": timedelta(hours=20),
+           "fund": timedelta(minutes=25)}         # due at 15:30 New York: never after the close
 # the most this app accepts, whatever the shared configuration says (config/bot.json, published with the orders)
 LIMITS = {"max_order_usd": 35.0, "max_total_usd": 65.0, "daily_loss_stop": 5.0, "rebalance_min_usd": 5.0,
           "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0, "btc_stress_drop_pct": 39.0,
@@ -179,7 +182,8 @@ class Follower:
 
     def handle(self, it: dict, news: bool) -> None:
         market, target = it["market"], float(it["target"])
-        kind = "exit" if market == "us100" and target == 0 else "entry" if market == "us100" else "coin"
+        kind = "exit" if market == "us100" and target == 0 else "entry" if market == "us100" else \
+            "fund" if market == "QQQ" else "coin"
         due, name, epic = datetime.fromisoformat(it["due"]), NAMES[market], EPICS[market]
         if due - self.now() > timedelta(minutes=2):
             raise CC.CapitalError(f"{name}: the signal is dated in the future ({due:%d %b %H:%M} UTC); not traded")
@@ -202,6 +206,11 @@ class Follower:
                 return self.skipped(news, name, due, f"Capital.com's {epic} price is {gap:+.1%} away from the price that "
                                                      "made the signal")
         units = target * float(it["usd"]) / price
+        if kind == "fund" and target:
+            units = self.fund_units(it, epic, units, price)
+            if units is None:
+                return self.skipped(True, name, due, "Capital.com's leverage for shares isn't 1:1 on your account, so every "
+                                                     "night would cost a fee. Set it to 1:1 in the Capital.com app")
         if target:
             adds = market == "us100" or units > self.ex.holdings(epic)[0] + 1e-12
             spread = (float(rules["_offer"]) - float(rules["_bid"])) / price * 1e4
@@ -226,10 +235,22 @@ class Follower:
         elif kind == "exit" and self.ex.holdings(epic)[1]:
             raise StillOpen(f"{name}: the position is still open after the close order"
                             f"{': ' + ' '.join(out.getvalue().split()) if out.getvalue().strip() else ''}")
-        elif kind == "coin" and (self.home / "capital" / "UNCONFIRMED").exists():
+        elif kind in ("coin", "fund") and (self.home / "capital" / "UNCONFIRMED").exists():
             raise StillOpen(f"{name}: the order's outcome isn't known yet")     # looked up, then sent only if it wasn't
         if not done and self.sent == sent and out.getvalue().strip():
             self.skipped(news, name, due, " ".join(out.getvalue().split()))
+
+    def fund_units(self, it: dict, epic: str, units: float, price: float) -> float | None:
+        """The slow QQQ holding pays in full and gives way: it grows only with cash that is free after the margin of a US
+        Tech 100 trade, and gives some back when that is missing. None: it would be on leverage, with a nightly fee."""
+        lev = self.ex.leverages()
+        if not lev:
+            raise CC.CapitalError("the account's leverage couldn't be read; QQQ isn't traded")
+        if lev.get("SHARES") != 1:
+            return None
+        self.ex.equity()
+        cash = float(self.ex.account.get("available") or 0.0) - float(it.get("reserve_usd") or 0.0)
+        return max(min(units, self.ex.holdings(epic)[0] + cash / price), 0.0)
 
     def own_deal(self, epic: str, deal_id: str) -> None:
         t = self.saved(self.open_file, None)
@@ -276,7 +297,8 @@ class Follower:
             it = max(mine, key=lambda i: i["utc"])     # only the newest decision matters
             if it["id"] in self.done:
                 continue
-            news = market == "us100" or it["target"] != self.last_target.get(market)
+            # QQQ's size changes a little every day: a day without a trade is only logged
+            news = market == "us100" or (market != "QQQ" and it["target"] != self.last_target.get(market))
             self.ex.context = {"signal_id": it["id"], "signal_due_utc": it["due"], "signal_data_utc": it.get("data_utc"),
                                "signal_published_utc": it["utc"], "signal_seen_utc": self.now().isoformat(),
                                "leverage": it.get("leverage") or (1 if market != "us100" else None),
