@@ -127,11 +127,13 @@ The research found nothing else that passed, so no strategy changed.
 | Decision time | About 6 minutes late | On time, with the 6-minute run as backup |
 | Ether and XRP orders for the phone | Not published | Published |
 
+**The PC app can't trade at the moment.** Capital.com's live server rejected the API key saved on your PC on 24 December, twice (`error.invalid.api.key`). The phone's key wasn't checked.
+
 ## Tests and limits
 
 - 302 automatic tests pass and 8 are skipped, because they need price files that are only on your PC.
 - **Not proven:** a real or demo order with the new code, the fill time, the real spread and slippage, and the phone app running in the background.
 - The on-time path decided 4 real checks. Percentiles need more. The next full US session is Monday 28 December.
-- **Waiting for you:** the list of markets, sizes and spreads on your Capital.com account, with its own bid and ask prices. It needs your approval to log in and read.
+- **Waiting for you:** the list of markets, sizes and spreads on your Capital.com account, with its own bid and ask prices. It needs a renewed API key and your approval to log in and read.
 
 Files: `research/iteration_47/` in pull request 9. `PLAN.md` was written before the tick test and the signal-source test were run.
