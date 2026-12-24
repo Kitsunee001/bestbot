@@ -34,7 +34,9 @@ Its limits fit a $25 account: $35 per order, $50 in total, $0.50 worst case at a
 BestBot.exe capital --test-order us100                    your usual settings
 BestBot.exe capital --test-order us100 --live-config      real money, after the four switches
 ```
-It runs the check, stops on any STOP, shows the order and its worst case, and waits for `YES`. It then opens the smallest position (0.001 US100) with a stop-loss and a take-profit, reads it back, waits 5 seconds, closes it, and confirms that nothing is left open.
+**The shortest way:** double-click `live-test.bat`. It asks for the API details of the real account and saves none of them, needs none of the switches above, and uses bitcoin when US Tech 100 is closed. You type the phrase and one `YES`.
+
+Each of these runs the check, stops on any STOP, shows the order and its worst case, and waits for `YES`. It then opens the smallest position (0.001 US100) with a stop-loss and a take-profit, reads it back, waits 5 seconds, closes it, and confirms that nothing is left open.
 
 It measures what no backtest can: the time from sending to Capital.com's confirmation, both fill prices against the price read just before, the stop-loss and take-profit really resting at the broker, and the result between the two fills. One order proves that the path works. It says nothing about the strategy, and about 20 orders are needed before a median time or slippage means something.
 

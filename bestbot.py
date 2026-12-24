@@ -12,6 +12,7 @@ Double-click BestBot.exe for a menu. From a shortcut, a terminal or a server, ru
              --live-config uses the separate real-money settings (config/live_execution.json, off): LIVE_EXECUTION.md
   config     this computer's settings against the shared ones on GitHub; config --update takes the shared ones
   demo-test  the whole order path on a Capital.com DEMO account: asks for its API details, saves none of them
+  live-test  one smallest order on your REAL account, opened and closed: asks for its API details and saves none of them
   background run the live signals in the background on this PC (alerts only; survives closing the window)
   status     is the background copy running? Its latest log lines
   stop       stop the background copy cleanly
@@ -244,6 +245,9 @@ def run(cmd: str, args: list[str]) -> int:
         elif cmd == "demo-test":
             from bot import live_ready
             return 0 if live_ready.demo_main() else 1
+        elif cmd == "live-test":
+            from bot import live_ready
+            return 0 if live_ready.live_main() else 1
         elif cmd == "background":
             cmd_background(args)
         elif cmd == "status":

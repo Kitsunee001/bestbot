@@ -9,6 +9,7 @@ on the demo account and, with the real-money switches, on the real one. LIVE_EXE
 """
 from __future__ import annotations
 
+import os
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -24,7 +25,7 @@ def value(rule) -> float:
     return float((rule or {}).get("value") or 0.0)
 
 
-def check(api, cfg: dict, plan: dict, state=CC.STATE) -> list[tuple[str, str]]:
+def check(api, cfg: dict, plan: dict, state=CC.STATE, keys=("us100", "bitcoin")) -> list[tuple[str, str]]:
     """[(OK / NOTE / STOP, sentence)]. plan: bestbot_core.live.settings(). Reads only."""
     out: list[tuple[str, str]] = []
     add = lambda level, text: out.append((level, text))
@@ -65,7 +66,7 @@ def check(api, cfg: dict, plan: dict, state=CC.STATE) -> list[tuple[str, str]]:
     except CC.CapitalError as e:
         add("NOTE", f"Account settings unreadable: {e}")
 
-    for key in ("us100", "bitcoin"):
+    for key in keys:
         market(api, cfg, plan, key, equity, free, add)
 
     now = datetime.now(timezone.utc)
@@ -324,6 +325,48 @@ def demo_main() -> bool:
     bad = [x["step"] for x in rows if x["ok"] is False]
     print(f"\n  {'All steps passed.' if not bad else 'Failed: ' + '; '.join(bad)}\n  Report: {folder}")
     return not bad
+
+
+def live_main(make=CC.CapitalCom, typed=input, hidden=None, env=os.environ, state=CC.STATE, **executor) -> bool:
+    """One smallest order on the REAL account, opened and closed (the owner's choice on 2026-12-24: no demo first). It asks for
+    the API details and keeps them in this program's memory only; the phrase and the YES are typed by the account's owner.
+    The switches in config/live_execution.json stay off: this turns them on for itself alone."""
+    from getpass import getpass
+    from bestbot_core import live
+    hidden = hidden or getpass
+    print("ONE SMALL REAL-MONEY ORDER, opened and closed again after about 5 seconds.\n"
+          "Use an API key made while your REAL account is selected. The key and its password stay hidden, and nothing is "
+          "saved.\n")
+    for _ in range(3):
+        env.update({"CAPITAL_API_KEY": hidden("  API key: ").strip(), "CAPITAL_IDENTIFIER": typed("  Capital.com email: ").strip(),
+                    "CAPITAL_API_PASSWORD": hidden("  The API key's password: ").strip()})
+        api = make("live", env=env)
+        try:
+            api.login()
+            break
+        except CC.CapitalError as e:
+            print(f"\n  {e}\n  Try again.\n")
+    else:
+        print("  Nothing was sent.")
+        return False
+    if typed("\n  Login accepted. Type I UNDERSTAND THE RISK to go on: ").strip() != "I UNDERSTAND THE RISK":
+        print("  Nothing was sent.")
+        return False
+    cfg = {**CC.load_config(CC.LIVE_CONFIG), "auto_trade": False, "auto_exit": False, "rebalance_min_usd": 0.0}
+    tradeable = lambda k: (api.market(cfg["epics"][k]).get("snapshot") or {}).get("marketStatus") == "TRADEABLE"
+    key = "us100" if tradeable("us100") else "bitcoin"
+    if key == "bitcoin":
+        print("  US Tech 100 is closed now, so the test uses bitcoin. Bitcoin orders have no stop-loss to test.")
+    lines = check(api, cfg, live.settings(), state, (key,))
+    for level, text in lines:
+        print(f"  {level:4s} {text}")
+    if any(level == "STOP" for level, _ in lines):
+        print("  Not ready: the STOP lines say why. Nothing was sent.")
+        return False
+    result = test_order(Recorder(api, cfg, state_dir=state, **executor), key)
+    for text in tell(result):
+        print("  " + text)
+    return bool(result["opened"] and result["closed"]) and not result["left_open"]
 
 
 class Recorder(CC.Executor):

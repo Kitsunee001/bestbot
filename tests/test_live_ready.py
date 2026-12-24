@@ -162,3 +162,23 @@ def test_the_check_reads_the_real_account_with_orders_off_but_the_order_test_doe
     with pytest.raises(CC.LiveNotAuthorized):
         R.main(cfg, True, "us100")
     assert len(made) == 1
+
+
+@pytest.mark.parametrize("closed,yes,phrase,sizes", [((), True, "I UNDERSTAND THE RISK", [0.001]),
+                                                     (("US100",), True, "I UNDERSTAND THE RISK", [0.0001]),
+                                                     ((), False, "I UNDERSTAND THE RISK", []), ((), True, "ok", [])])
+def test_the_live_test_sends_one_small_order_only_after_the_phrase_and_yes(monkeypatch, cfg, tmp_path, closed, yes, phrase, sizes):
+    api, logins, env = Api(tp_back="echo"), [], {}
+    api.env_name = "live"
+    read = api.market
+    api.market = lambda e: (lambda m: {**m, "snapshot": {**m["snapshot"], "marketStatus": "CLOSED"}} if e in closed else m)(read(e))
+
+    def login():
+        logins.append(1)
+        if len(logins) == 1:
+            raise CC.LoginRefused("refused")                        # a mistyped key is asked for again
+    api.login = login
+    monkeypatch.setattr(R.time, "sleep", lambda s: None)
+    done = R.live_main(make=lambda name, env: {"live": api}[name], hidden=lambda p: "x", typed=lambda p: phrase if "RISK" in p
+                       else "me", env=env, state=tmp_path / "s", order_log=tmp_path / "o.jsonl", ask=lambda p, t: yes)
+    assert [o["size"] for o in api.opened] == sizes and len(api.closed) == len(sizes) and done == bool(sizes)
