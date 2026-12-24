@@ -19,11 +19,14 @@ import argparse
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from bestbot_core.performance import ASSUMED_BP
 from bot import capital_com as CC
 
+NY = ZoneInfo("America/New_York")
 KINDS = ("backtest", "simulated", "paper", "broker-demo", "broker-live")
 # step: (from, to). Each is a field of record(); seconds.
 STEPS = {"bar end -> prices received": ("signal_utc", "data_utc"),
@@ -133,6 +136,24 @@ def outcomes(rows: list[dict]) -> dict:
     return n
 
 
+def costs(recs: list[dict]) -> list[dict]:
+    """What the fills cost a side (half the spread + slippage) by market, strategy and New York hour, dearest first, against
+    the backtest's assumption for that market. Shows where execution, not the signal, loses the money."""
+    groups: dict = {}
+    for r in recs:
+        t = utc(r.get("sent_utc"))
+        if t and r.get("spread_bp") is not None and r.get("slippage_bp") is not None:
+            groups.setdefault((r["result_type"], r["market"], r.get("strategy"), t.astimezone(NY).hour), []).append(r)
+    out = []
+    for (kind, market, strategy, hour), g in groups.items():
+        c = [r["spread_bp"] / 2 + r["slippage_bp"] for r in g]
+        pnl = [r["realized_pnl"] for r in g if r.get("realized_pnl") is not None]
+        out.append({"result_type": kind, "market": market, "strategy": strategy, "hour_ny": hour, "fills": len(g),
+                    "cost_bp_median": float(np.median(c)), "cost_bp_worst": max(c), "assumed_bp": ASSUMED_BP.get(market),
+                    "realized_pnl": sum(pnl) if pnl else None})
+    return sorted(out, key=lambda x: -x["cost_bp_median"] / (x["assumed_bp"] or 1e9))
+
+
 def report(rows: list[dict], txs: list[dict] = ()) -> str:
     lines = ["Orders in the log: " + ", ".join(f"{v} {k}" for k, v in outcomes(rows).items()) + "."]
     recs = records(rows, txs)
@@ -147,6 +168,11 @@ def report(rows: list[dict], txs: list[dict] = ()) -> str:
                       f"P/L {pnl}", f"  {'':34s}{'n':>4s}{'median':>10s}{'p95':>10s}{'worst':>10s}"]
             lines += [f"  {k:34s}{v['n']:4d}{v['median']:10.2f}{v['p95']:10.2f}{v['worst']:10.2f}"
                       for k, v in s["values"].items()]
+        lines += ["\n  Cost a side, by market, strategy and New York hour (backtest assumes / median / worst bp):"]
+        lines += [f"  {x['market']:8s} {str(x['strategy']):12s} {x['hour_ny']:02d}h {x['fills']:4d} fills  "
+                  f"{x['assumed_bp'] if x['assumed_bp'] is not None else '-'} / {x['cost_bp_median']:.2f} / "
+                  f"{x['cost_bp_worst']:.2f}{'  ABOVE the assumption' if x['cost_bp_median'] > (x['assumed_bp'] or 1e9) else ''}"
+                  for x in costs(mine)]
     return "\n".join(lines if recs else lines + ["No accepted opening order: nothing about execution is known yet."])
 
 

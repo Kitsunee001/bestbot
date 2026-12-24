@@ -57,3 +57,16 @@ def test_old_rows_damaged_lines_and_failures(tmp_path):
     assert r["result_type"] == "broker-live" and r["realized_pnl"] is None and r["exit_reason"] is None
     assert T.outcomes(rows) == {"accepted": 1, "rejected": 1, "no answer": 1, "settled later": 0, "not sent": 1}
     assert "not recorded" in T.report(rows) and "nothing about execution" in T.report([])
+
+
+def test_costs_name_the_market_hour_and_strategy_where_fills_cost_too_much():
+    r = lambda hour, spread, slip, pnl=None, market="US100", kind="broker-live": {
+        "result_type": kind, "market": market, "strategy": "s", "sent_utc": f"2026-12-22T{hour:02d}:00:09+00:00",
+        "spread_bp": spread, "slippage_bp": slip, "realized_pnl": pnl}
+    c = T.costs([r(15, 1.0, 0.2, 0.5), r(15, 1.4, 0.4, -0.2), r(20, 4.0, 1.5), r(20, 9.0, 0.0, kind="broker-demo"),
+                 r(1, 12.0, 1.0, market="BTCUSD"), {**r(15, 1.0, 0.2), "spread_bp": None}])
+    assert [(x["result_type"], x["market"], x["hour_ny"], x["fills"]) for x in c] == [
+        ("broker-demo", "US100", 15, 1), ("broker-live", "US100", 15, 1), ("broker-live", "US100", 10, 2),
+        ("broker-live", "BTCUSD", 20, 1)]                       # dearest against its own assumption first, kinds apart
+    assert c[2]["cost_bp_median"] == pytest.approx(0.9) and c[2]["realized_pnl"] == pytest.approx(0.3)
+    assert c[1]["cost_bp_median"] == 3.5 > c[1]["assumed_bp"]
