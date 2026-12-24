@@ -13,7 +13,7 @@ Covers sections 2, 8 and 9 of the brief, and the code, tests and limits of secti
 | Fault | Effect | Now |
 |---|---|---|
 | The hosted run starts 5 minutes after each half hour | US Tech 100 signals published 381 s late (median), 412 p95, 437 worst, 72 checks | A run starts early and waits for the finished bar: 4.8 to 5.0 s to the decision in the trial of 23 December (4 of 6 checks); 12 to 16 s is more likely when Yahoo is slower, as on 24 December (section 3). A clock fault stopped the other 2 and is fixed: 240 of 240 readings accepted. |
-| Yahoo's previous close can be missing the next morning | The live version reads it as "no gap" and opens nothing that day, without a word (23 December) | The close comes from that day's minutes, or the check waits |
+| Yahoo's previous close can be missing the next morning | The old version read it as "no gap" and opened nothing that day, without a word (23 December) | The close comes from that day's minutes, or the check waits |
 | Making a position smaller on a full account | The bot closed all of it, then refused to buy the rest back, because it ignored the cash the close frees | It counts that cash. Found while building the QQQ holding, reproduced by a test that fails on the old code. |
 | Ctrl+V in a hidden Windows console field | Types an invisible character. Capital.com answers "Bad Request", which looks like a bad key. Two demo tries were lost to it. | A normal window asks for the details |
 | The decision log had no time for when the program started, each price request or the end of the calculation | A late decision couldn't be explained | Logged with every decision, with the exact prices used |
