@@ -211,6 +211,6 @@ All of these are set in `config\capital.json`. Menu 5 shows the current values.
 - **`data\`:** the data snapshots and saved minute bars.
 - **`results\`:** the backtest results and the experiment log.
 - **`deploy\`:** the server files.
-- **`research\iteration_47\`, `research\iteration_48\`:** the newest execution and data tests, with their plans, results and reports.
+- **`research\iteration_47\`, `research\iteration_48\`:** the newest execution and data tests, with their plans, results and reports. The latest complete report is `research\iteration_48\REPORT_2026-12-24.md`.
 - **`logs\decisions\`:** every decision with its exact inputs and the time of each stage. `replay()` in `bestbot_core\decisions.py` recalculates a saved US Tech 100 decision.
 - **Rebuild the exe** after code changes with `..\quant-trend-research\.venv\Scripts\python tools\build_exe.py`.
