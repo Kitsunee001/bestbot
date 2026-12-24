@@ -27,5 +27,17 @@
   "XRP": "2026-12-14"
  },
  "events_legs": {},
- "portfolio_breached": []
+ "portfolio_breached": [],
+ "btc_logged": [
+  "2026-12-23",
+  0.0
+ ],
+ "alt_ETH-USD_logged": [
+  "2026-12-23",
+  0.0
+ ],
+ "alt_XRP-USD_logged": [
+  "2026-12-23",
+  0.0
+ ]
 }
