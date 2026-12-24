@@ -1,5 +1,43 @@
 {
- "updated": "2026-12-24T17:36:05+00:00",
+ "updated": "2026-12-24T17:57:13+00:00",
+ "config": {
+  "schema": 1,
+  "revision": 46,
+  "account_usd": 20,
+  "profile": "balanced",
+  "btc_leverage": 1,
+  "btc_weight": 0.45,
+  "alt_coins": {
+   "ETH-USD": 0.075,
+   "XRP-USD": 0.075
+  },
+  "us100_gap_filter": true,
+  "us100_exits": "bracket",
+  "us100_target_r": 3,
+  "us100_exit_time": "15:30",
+  "max_spread_bp": {
+   "us100": 3,
+   "bitcoin": 50
+  },
+  "epics": {
+   "bitcoin": "BTCUSD",
+   "us100": "US100",
+   "ETH-USD": "ETHUSD",
+   "XRP-USD": "XRPUSD"
+  },
+  "limits": {
+   "max_order_usd": 35,
+   "max_total_usd": 65,
+   "daily_loss_stop": 5,
+   "max_trade_risk_usd": 0.5,
+   "max_btc_stress_loss_usd": 10,
+   "rebalance_min_usd": 5,
+   "stop_slippage_bp": 5,
+   "fx_fee_pct": 0,
+   "btc_stress_drop_pct": 39
+  },
+  "fingerprint": "2d458b8c9141"
+ },
  "intents": [
   {
    "id": "bitcoin 2026-12-22T14:06:38+00:00 +0.000000",
