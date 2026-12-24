@@ -46,6 +46,7 @@ The table uses the backtest's costs and the rule's own exits. With Capital.com's
 
 **Before you choose:**
 - **EU retail caps:** retail accounts in the EU allow at most 2:1 on crypto, so the aggressive profile isn't available there.
+- **Keep crypto at 1:1 in Capital.com.** With the overnight fee, the coins at the live weights made 7.7% a year since 2023 instead of 12.5% (iteration 48).
 - **Overnight fees:** bitcoin above 1:1 pays them every night. Capital.com's published rate is 0.06164% of the position a night, about 22.5% a year (read 2026-12-07). These figures were made with a lower fee (T-bill + 4% a year). The engine uses the published rate since 2026-12-23. At the published rate, bitcoin at 2:1 made less than at 1:1 in 2023–26 (+18.2% vs +19.9% a year), with more than twice the worst drop (−46% vs −21%). Menu 11 compares the two on paper.
 
 ## Use it
