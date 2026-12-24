@@ -42,7 +42,10 @@ import importlib
 import os
 import sys
 import warnings
+from datetime import datetime, timezone
 from pathlib import Path
+
+os.environ["BESTBOT_STARTED_UTC"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds")   # decision log
 
 MENU = [
     ("1", "Live trade signals with your profile (keep the window open)", "alerts", []),

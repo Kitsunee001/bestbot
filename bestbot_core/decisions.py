@@ -1,6 +1,7 @@
 """Decision audit log (2026-12-20; the user: "every trading decision should save" its inputs, so that why BestBot acted
-or didn't act can be reconstructed). Research iteration 42 found that 17 of 120 recent US Tech 100 decisions could not
-be reproduced from Yahoo's later data, because Yahoo revises its bars and nothing recorded what the bot saw.
+or didn't act can be reconstructed). Iteration 42 said that 17 of 120 US Tech 100 decisions can't be reproduced because
+Yahoo revises its bars. Iteration 47 found the cause: it recomputed them with another exit rule. With the live rule
+all 156 checks of 7-23 December 2026 reproduce, from Yahoo's later data too (research/iteration_47/).
 
 Every decision is appended to logs/decisions/YYYY-MM-DD.jsonl (UTC date), which the hosted workflow commits with the
 rest of logs/. Rows are never rewritten: each carries the SHA-256 of the previous row of its file ("prev"), so an
@@ -58,7 +59,7 @@ def append(row: dict, now: datetime | None = None, folder: Path | None = None) -
     now = now or datetime.now(timezone.utc)
     f = (folder or DIR) / f"{now.date().isoformat()}.jsonl"
     f.parent.mkdir(parents=True, exist_ok=True)
-    full = {"logged_utc": now.isoformat(timespec="seconds"), "strategy_version": strategy_version(), **row,
+    full = {"logged_utc": now.isoformat(timespec="milliseconds"), "strategy_version": strategy_version(), **row,
             "prev": _last_hash(f)}
     with open(f, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(full, sort_keys=True, default=str) + "\n")
@@ -84,9 +85,17 @@ def verify(f: Path) -> bool:
 
 # ------------------------------------------------------------------------------------------------- the two markets
 def data_time(feed, day) -> str | None:
-    """When the feed downloaded the day's minutes (UTC), or None for a feed that doesn't download."""
+    """When the feed asked for the day's minutes (UTC), or None for a feed that doesn't download."""
     hit = (getattr(feed, "_cache", None) or {}).get(("QQQ", str(getattr(day, "date", lambda: day)())))
     return hit[0].tz_convert("UTC").isoformat(timespec="milliseconds") if hit else None
+
+
+def stages(feed) -> dict:
+    """Which run decided and when each stage ran (UTC): the order's own stages are in the phone's order log.
+    GitHub's page of the run has the time it was created and queued."""
+    return {"run_id": os.environ.get("GITHUB_RUN_ID"), "process_start_utc": os.environ.get("BESTBOT_STARTED_UTC"),
+            "requests": list(getattr(feed, "requests", None) or []),        # [symbol, interval, start, seconds]
+            "computed_utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds")}
 
 
 def us100(day, k: int, eng, res, now_ny, due, source: str = "Yahoo QQQ 1m/5m/1d (yfinance)") -> dict:
@@ -94,7 +103,7 @@ def us100(day, k: int, eng, res, now_ny, due, source: str = "Yahoo QQQ 1m/5m/1d 
     inp = getattr(eng, "last_inputs", None) or {}
     row = {"id": f"us100 {str(getattr(day, 'date', lambda: day)())} {k}", "market": "us100", "check_bar": k,
            "decision_due_ny": str(due), "decided_ny": str(now_ny), "source": source,
-           "data_utc": data_time(eng.feed, day), "engine": type(eng).__name__,
+           "data_utc": data_time(eng.feed, day), **stages(eng.feed), "engine": type(eng).__name__,
            **{x: getattr(eng, x, None) for x in ("stop_k", "target_r", "gap_min")},
            "freshness_s": round((now_ny.tz_localize(None) - due).total_seconds(), 1) if hasattr(now_ny, "tz_localize")
            else None}

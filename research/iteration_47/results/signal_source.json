@@ -1,0 +1,31 @@
+{
+ "sessions": 478,
+ "first": "2025-01-22",
+ "last": "2026-12-23",
+ "QQQ and ^NDX": {
+  "checks": 2868,
+  "different": 126,
+  "days_with_a_difference": 76
+ },
+ "first signal to 15:30 on the index, bp a session [mean, 95%]": {
+  "QQQ": [
+   1.4,
+   -2.64,
+   5.43
+  ],
+  "^NDX": [
+   2.1,
+   -1.61,
+   5.7
+  ],
+  "^NDX minus QQQ": [
+   0.69,
+   -1.36,
+   3.0
+  ],
+  "trades": {
+   "QQQ": 143,
+   "^NDX": 145
+  }
+ }
+}

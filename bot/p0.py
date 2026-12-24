@@ -138,6 +138,7 @@ class YahooMinuteFeed:
         self.source = source or self._yahoo_minutes
         self._cache = {}
         self._yf = None
+        self.requests = []                  # what each price request took: the decision log keeps it
 
     @property
     def yf(self):
@@ -149,6 +150,14 @@ class YahooMinuteFeed:
     @staticmethod
     def trading_day(date) -> bool:
         return nyse.is_session(date) and not nyse.is_early_close(date)
+
+    def _download(self, s, interval, **kw):
+        t0 = pd.Timestamp.now(tz="UTC")
+        try:
+            return self.yf.download(s, interval=interval, progress=False, auto_adjust=False, multi_level_index=False, **kw)
+        finally:
+            self.requests.append([s, interval, t0.isoformat(timespec="milliseconds"),
+                                  round((pd.Timestamp.now(tz="UTC") - t0).total_seconds(), 3)])
 
     def _after(self, date, offset) -> bool:
         return self.clock() >= pd.Timestamp(date).tz_localize("America/New_York") + offset
@@ -164,8 +173,7 @@ class YahooMinuteFeed:
         if (self.clock().tz_localize(None).normalize() - d).days > 28:     # outside Yahoo's 30-day 1-min window
             return np.full((N, 4), np.nan)
         start = nyse.previous_session(d)
-        df = self.yf.download(s, start=str(start.date()), end=str((d + pd.Timedelta(days=1)).date()), interval="1m",
-                              progress=False, auto_adjust=False, multi_level_index=False)
+        df = self._download(s, "1m", start=str(start.date()), end=str((d + pd.Timedelta(days=1)).date()))
         if df is None or df.empty:
             raise FeedError(f"Yahoo returned no 1-minute bars for {s} {start.date()}..{d.date()}")
         df.index = df.index.tz_convert("America/New_York")
@@ -217,7 +225,7 @@ class YahooMinuteFeed:
         return self._cache[key]
 
     def _band_history(self, s, date, n):
-        df = self.yf.download(s, period="60d", interval="5m", progress=False, auto_adjust=False, multi_level_index=False)
+        df = self._download(s, "5m", period="60d")
         if df is None or df.empty:
             raise FeedError(f"Yahoo returned no 5-minute bars for {s}")
         df.index = df.index.tz_convert("America/New_York")
@@ -252,8 +260,7 @@ class YahooMinuteFeed:
         moved the bounds and stopped every trade of the gap filter without a word. That session's minutes instead."""
         d = pd.Timestamp(date)
         prev = nyse.previous_session(d)
-        df = self.yf.download(s, start=str((d - pd.Timedelta(days=15)).date()), end=str(d.date()), interval="1d",
-                              progress=False, auto_adjust=False, multi_level_index=False)
+        df = self._download(s, "1d", start=str((d - pd.Timedelta(days=15)).date()), end=str(d.date()))
         if df is None or df.empty:
             raise FeedError(f"Yahoo returned no daily bars for {s} before {d.date()}")
         df.index = pd.DatetimeIndex(df.index).tz_localize(None) if df.index.tz is not None else df.index

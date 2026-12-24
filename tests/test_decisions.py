@@ -93,3 +93,24 @@ def test_ether_and_xrp_logged_once_per_bar_and_target():
     assert [r["id"] for r in rows] == ["ETH-USD 2026-12-19", "XRP-USD 2026-12-19", "ETH-USD 2026-12-20",
                                        "XRP-USD 2026-12-20"]
     assert rows[0]["inputs"]["price_file"].endswith("yahoo_ETH-USD.csv")
+
+
+def test_every_stage_has_its_time(monkeypatch):
+    """Iteration 47: the run, its start, each price request with its length, and the end of the computation."""
+    class Yahoo:
+        def download(self, s, **kw):
+            assert kw["interval"] in ("1m", "5m", "1d")
+    feed = P.YahooMinuteFeed(clock=lambda: pd.Timestamp("2026-12-22 10:30:05", tz="America/New_York"))
+    feed._yf = Yahoo()
+    for read in (lambda: feed.today("QQQ", pd.Timestamp("2026-12-22")), lambda: feed.band_history("QQQ", "2026-12-22"),
+                 lambda: feed.prev_close("QQQ", "2026-12-22")):
+        try:
+            read()
+        except P.FeedError:                                            # a failed request is timed too
+            pass
+    monkeypatch.setenv("BESTBOT_STARTED_UTC", "2026-12-22T15:26:10.123+00:00")
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    s = json.loads(json.dumps(D.stages(feed)))
+    assert [r[:2] for r in s["requests"]] == [["QQQ", "1m"], ["QQQ", "5m"], ["QQQ", "1d"]]
+    assert all(0 <= r[3] < 5 for r in s["requests"]) and s["run_id"] == "77"
+    assert s["process_start_utc"].startswith("2026-12-22T15:26:10") and s["computed_utc"] >= s["requests"][-1][2]
