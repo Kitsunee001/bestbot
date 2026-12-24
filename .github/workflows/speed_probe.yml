@@ -1,0 +1,17 @@
+# Temporary (iteration 48): times when finished minutes are settled at Yahoo, on GitHub's machine. Reads prices only.
+name: Bar timing probe
+on:
+  push:
+    branches: [claude/speed-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -q -r requirements.txt -c requirements.lock
+      - run: python research/iteration_48/01_bar_timing.py 60 out.json github; echo "PROBE $(cat out.json)"
