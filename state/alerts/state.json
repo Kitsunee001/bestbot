@@ -1,6 +1,6 @@
 {
  "btc_share": 0.0,
- "btc_checked": "2026-12-24",
+ "btc_checked": "2026-12-25",
  "us_day": "2026-12-24",
  "us_done": [],
  "us_pos": 0,
@@ -12,10 +12,10 @@
  "archive_day": "2026-12-24",
  "us_model_pnl": 0.0,
  "us_halted": false,
- "alt_ETH-USD_share": 0.0,
- "alt_ETH-USD_checked": "2026-12-24",
- "alt_XRP-USD_share": 0.0,
- "alt_XRP-USD_checked": "2026-12-24",
+ "alt_ETH-USD_share": 0.1111111111111111,
+ "alt_ETH-USD_checked": "2026-12-25",
+ "alt_XRP-USD_share": 0.1111111111111111,
+ "alt_XRP-USD_checked": "2026-12-25",
  "health_warned": [],
  "summary_day": "2026-12-24",
  "events_sent": {
@@ -29,15 +29,15 @@
  "events_legs": {},
  "portfolio_breached": [],
  "btc_logged": [
-  "2026-12-23",
+  "2026-12-24",
   0.0
  ],
  "alt_ETH-USD_logged": [
-  "2026-12-23",
-  0.0
+  "2026-12-24",
+  0.1111111111111111
  ],
  "alt_XRP-USD_logged": [
-  "2026-12-23",
-  0.0
+  "2026-12-24",
+  0.1111111111111111
  ]
 }
