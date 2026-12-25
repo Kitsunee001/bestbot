@@ -142,7 +142,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
 - The PC compares its copy before opening anything. `BestBot.exe config` shows the differences and `BestBot.exe config --update` takes the shared one.
 - When the copies differ, are damaged, or can't be read, nothing new opens. Closing still works.
 - `config/capital.json` is about one computer only: demo or real money, and automatic orders or not. A limit written there can only lower the shared one.
-- Nothing opens either when the Capital.com account holds over 20% less than `account_usd`.
+- On a Capital.com account smaller than `account_usd` by over 20%, sizes shrink with it, but not below Capital.com's smallest order, which uses the account's leverage (your decision, 2026-12-25). The loss limits are at most a share of the account: 25% a day, 5% per US Tech 100 trade at its stop-loss, and 50% for a repeat of a coin's worst day.
 
 - **`config\bot.json`:**
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
