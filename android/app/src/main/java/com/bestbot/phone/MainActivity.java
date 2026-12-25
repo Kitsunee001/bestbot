@@ -52,7 +52,8 @@ public class MainActivity extends Activity {
         col.setPadding(dp(18), dp(24), dp(18), dp(32));
 
         col.addView(text("BestBot", 30, TEXT, true));
-        col.addView(text("Places BestBot's trades on your Capital.com account, by itself", 14, MUTED, false));
+        col.addView(text("Places BestBot's trades on your Capital.com account, by itself. Version "
+                + Bridge.version(this), 14, MUTED, false));
 
         LinearLayout st = card(col);
         pill = text("", 15, Color.WHITE, true);
@@ -115,9 +116,9 @@ public class MainActivity extends Activity {
                 + "the phone on its charger is best. On Xiaomi, Huawei, Oppo, Vivo and some Samsung phones, also "
                 + "allow \"Autostart\" for BestBot in the phone's settings."));
 
-        col.addView(note("Limits: $35 per order, $65 in total, $5 daily loss stop, $0.50 worst case per US Tech 100 "
-                + "trade, $10 bitcoin worst-day cap. Bitcoin and US Tech 100 only. Unvalidated strategy; not "
-                + "investment advice."));
+        col.addView(note("Limits: $35 per order, $65 in total, $5 or 25% of the account lost in a day, $0.50 or 5% per "
+                + "US Tech 100 trade, $10 or 50% if a coin repeats its worst day, whichever is less. US Tech 100, bitcoin, "
+                + "ether and XRP. Unvalidated strategy; not investment advice."));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);

@@ -37,5 +37,15 @@ public final class Bridge {
         Store.prefs(context).edit().putString("status", text).apply();
     }
 
+    public String version() { return version(context); }
+
+    static String version(Context c) {
+        try {
+            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "unknown";
+        }
+    }
+
     public boolean stopped() { return generation != BotService.generation; }
 }

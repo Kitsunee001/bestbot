@@ -71,7 +71,7 @@ def interval(now: datetime) -> int:
 
 
 class Follower:
-    def __init__(self, home, creds: dict, live: bool, notify, status=None, http=None, api=None, clock=None):
+    def __init__(self, home, creds: dict, live: bool, notify, status=None, http=None, api=None, clock=None, version=None):
         self.home = Path(home)
         self.home.mkdir(parents=True, exist_ok=True)
         self.status, self.sent = status or (lambda text: None), 0
@@ -97,6 +97,8 @@ class Follower:
         self.failing_since, self.failure_sent = None, False
         self.shared: dict | None = None                # the hosted bot's configuration, as it came with the orders
         self.ex.guard = lambda: shared_config.problem(self.shared)
+        self.started = None
+        self.version, self.outcome = version, ""       # the app's version; what became of the signal in hand
         self.errors, self.last_target = {}, {}         # each signal's last error; each market's last decision handled
 
     @staticmethod
@@ -216,6 +218,7 @@ class Follower:
             spread = (float(rules["_offer"]) - float(rules["_bid"])) / price * 1e4
             limit = float(it.get("max_spread_bp") or "inf")
             if adds and spread > limit:
+                self.outcome = f"the spread is {spread:.1f} bp, above the {limit:g} bp limit"
                 self.notify(f"BestBot: no new {epic} position", f"The spread is {spread:.1f} bp, above the {limit:g} bp "
                             "limit (the edge is too thin at that cost).")
                 return
@@ -237,6 +240,10 @@ class Follower:
                             f"{': ' + ' '.join(out.getvalue().split()) if out.getvalue().strip() else ''}")
         elif kind in ("coin", "fund") and (self.home / "capital" / "UNCONFIRMED").exists():
             raise StillOpen(f"{name}: the order's outcome isn't known yet")     # looked up, then sent only if it wasn't
+        if done:
+            self.outcome = "; ".join(f"{r['action']} {r['size']:g} {r['state']}" for r in done)
+        elif out.getvalue().strip():
+            self.outcome = " ".join(out.getvalue().split())
         if not done and self.sent == sent and out.getvalue().strip():
             self.skipped(news, name, due, " ".join(out.getvalue().split()))
 
@@ -272,7 +279,27 @@ class Follower:
             raise StillOpen("US Tech 100: the position is still open at the end of the day")
         self.open_file.unlink(missing_ok=True)
 
+    def record_start(self) -> None:
+        """Once a day and at every start: which app looks, at which account, with which configuration."""
+        s, acc = self.shared or {}, self.ex.account or {}
+        self.ex.context = {}
+        self.ex._log({"action": "START", "app": self.version, "config": s.get("fingerprint"), "revision": s.get("revision"),
+                      "config_problem": shared_config.problem(self.shared), "balance": acc.get("equity"),
+                      "leverages": self.ex.leverages(), "clock_off_s": round(self.skew.total_seconds(), 1)})
+
+    def record_signal(self, it: dict) -> None:
+        """One row per signal, traded or not: what it wanted, what was done, and what the account then holds."""
+        epic, held = EPICS[it["market"]], None
+        try:
+            held = self.ex.holdings(epic)[0]
+        except Exception:                               # noqa: BLE001 (the signal is handled; only this figure is missing)
+            pass
+        self.ex._log({"action": "SIGNAL", "strategy": NAMES[it["market"]], "epic": epic, "app": self.version,
+                      "target": it["target"], "usd": it["usd"], "held_after": held, "outcome": self.outcome,
+                      "last_error": self.errors.pop(it["id"], None), "handled_utc": self.now().isoformat()})
+
     def skipped(self, news: bool, name: str, due: datetime, why: str) -> None:
+        self.outcome = why
         self.ex._log({"strategy": name, "skipped": [why]})
         if news:                                        # a coin's unchanged decision is published again every day
             self.notify(f"BestBot didn't trade: {name}", f"Signal of {due:%d %b %H:%M} UTC: {why}")
@@ -289,6 +316,9 @@ class Follower:
         except Exception as e:
             failed.append(e)
         intents = self.feed()
+        if self.started != self.day:                    # after the feed: the row names the configuration in force
+            self.record_start()
+            self.started = self.day
         self.mirror_halt()
         for market in sorted(EPICS, key=lambda m: m != "us100"):       # the one whose seconds count goes first
             mine = [i for i in intents if i.get("market") == market]
@@ -303,6 +333,7 @@ class Follower:
                                "signal_published_utc": it["utc"], "signal_seen_utc": self.now().isoformat(),
                                "leverage": it.get("leverage") or (1 if market != "us100" else None),
                                "signal_price": it.get("signal_price"), "signal_symbol": it.get("signal_symbol")}
+            self.outcome = "nothing to do: the account already matches"
             try:
                 self.handle(it, news)                   # an error before any order: retried on the next look
             except Exception as e:
@@ -314,6 +345,7 @@ class Follower:
             self.last_target[market] = it["target"]
             self.done = (self.done + [it["id"]])[-200:]
             self.save(self.done_file, self.done)
+            self.record_signal(it)
         if failed:                                      # the kind that sets the pause first (run)
             raise max(failed, key=lambda e: (isinstance(e, CC.LoginRefused), isinstance(e, StillOpen)))
 
@@ -348,5 +380,5 @@ def start(bridge, home: str, key: str, identifier: str, password: str, live: boo
     """Called by the Android app (BotService) on its own thread; returns when the app asks it to stop."""
     creds = {"CAPITAL_API_KEY": key, "CAPITAL_IDENTIFIER": identifier, "CAPITAL_API_PASSWORD": password}
     f = Follower(home, creds, bool(live), notify=lambda title, text: bridge.alert(str(title), str(text)),
-                 status=lambda text: bridge.status(str(text)))
+                 status=lambda text: bridge.status(str(text)), version=str(bridge.version()))
     f.run(stopped=lambda: bool(bridge.stopped()))

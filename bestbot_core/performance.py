@@ -439,7 +439,7 @@ def execution_view(log: Path = CC.ORDER_LOG, cfg: dict | None = None) -> dict:
                     "latency_ms_p95": float(np.percentile(lat, 95)) if lat else None,
                     "wait_s_median": float(np.median(wait)) if wait else None,
                     "wait_s_max": float(max(wait)) if wait else None,
-                    "deals": sorted({r["position_id"] for r in fills if r.get("position_id")}),
+                    "deals": sorted({r["position_id"] for r in fills if r.get("position_id") and r.get("action") != "CLOSE"}),
                     "risk_usd_max": max(col("risk_usd"), default=None),
                     "stop_checks": {k: sum(1 for r in fills if r.get("stop_check") == k)
                                     for k in ("ok", "unread", "missing", "over the limit")},

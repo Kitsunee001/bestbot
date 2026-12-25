@@ -1,0 +1,8 @@
+# Iteration 50: is the phone really doing it, and who opened what (December 2026)
+
+Nothing here changes a rule, a size, an allocation or the leverage.
+
+- **Phone app 1.12** writes one row per signal to its order log, traded or not: target, what became of it, what the account then holds, the last error before it worked. Until now a signal refused for its spread, or one that needed no order, left nothing in the log.
+- Once a day and at every start it also writes the app's version, the configuration's fingerprint and revision, the balance, the leverage and the clock error. "Share the order log" in the app sends all of it. So the log now shows that a phone runs, which version, and with which configuration.
+- Closing rows name the position they closed, so one opened by hand and closed by BestBot is no longer counted as BestBot's.
+- **`python -m bestbot_core.trade_report <account.json> [--orders orders.jsonl] [--since D] [--until D] [--out <folder>]`**: every real trade with who opened it (BestBot's log, by hand after an alert, by hand, uncertain), its times, prices, spread, slippage, overnight charge, result and whether it kept to the rule, by market, strategy, account size and week. `account.json` comes from `research/iteration_49/01_account_read.py`. Keep both files and the output outside this repository.
