@@ -43,7 +43,9 @@ def test_result_overnight_account_size_and_rules():
                   fill("a", "2026-12-23T10:00:00", way="BUY", size=0.015, level=26900.0, opened=27000.0),
                   fill("a", "2026-12-23T10:00:00", way="BUY", size=0.015, level=26900.0, opened=27000.0),   # sent twice
                   fill("old", "2026-12-22T10:00:00", way="BUY", level=26900.0, opened=27000.0),             # opened before the read
-                  txs=[tx("a", 1.5, "2026-12-23T10:00:00"), tx("a", -0.09, "2026-12-22T22:00:00", "SWAP"),
+                  *[{"dateUTC": "2026-12-22T22:00:07", "epic": "US100", "dealId": "a", "source": "SYSTEM", "type": "SWAP",
+                     "status": "ACCEPTED", "details": {"swap": -0.09}}] * 2,                                  # sent twice too
+                  txs=[tx("a", 1.5, "2026-12-23T10:00:00"), tx(None, -0.09, "2026-12-22T22:00:33", "SWAP"),   # names no deal
                        tx("d", 34, "2026-12-23T11:00:00", "DEPOSIT", "DECLINED"), tx("d", 5, "2026-12-01T11:00:00", "DEPOSIT")])
     (r,) = R.trades(acc, [], [ALERT])
     assert (r["pnl"], r["overnight"], r["account_usd"], r["signal_utc"]) == (1.5, -0.09, 8.59, "2026-12-22T17:30:00+00:00")

@@ -87,6 +87,8 @@ def trades(account: dict, log: list[dict] = (), alerts: list[dict] = ()) -> list
     recs = {r["position_id"]: r for r in T.records(list(log), account["transactions"]) if r["result_type"] == kind}
     signals = [{**a, "t": T.utc(a["utc"])} for a in alerts if a.get("kind") == "us100" and a.get("new")]
     ds, out = deals(account), []
+    nights = {(x["dateUTC"], x["dealId"]): float((x.get("details") or {}).get("swap") or 0) for x in account["activity"]
+              if x.get("type") == "SWAP"}                   # the fee's own transaction doesn't say which deal it is for
     for d in ds:
         o, c = d["open"], d["close"]
         side = 1 if o["direction"] == "BUY" else -1
@@ -127,7 +129,7 @@ def trades(account: dict, log: list[dict] = (), alerts: list[dict] = ()) -> list
             "spread_bp": r["spread_bp"] if r.get("spread_bp") is not None else
             round((q["ask"] - q["bid"]) / o["level"] * 1e4, 2) if q else None,
             "spread_from": "order log" if r.get("spread_bp") is not None else "start of that minute" if q else None,
-            "overnight": round(money("SWAP"), 2), "exit_utc": c["t"].isoformat(timespec="milliseconds") if c else None,
+            "overnight": round(sum(v for (_, k), v in nights.items() if k == d["deal"]), 2), "exit_utc": c["t"].isoformat(timespec="milliseconds") if c else None,
             "exit_price": c["level"] if c else None,
             "exit_by": {"SL": "stop-loss", "TP": "take-profit"}.get(c["source"], "an order") if c else "still open",
             "pnl": round(money("TRADE"), 2) if c else None, "followed_rules": ok, "broken": broken})
