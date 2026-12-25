@@ -240,6 +240,9 @@ def test_the_android_entry_point_uses_the_bridge_and_stops_when_asked(tmp_path, 
         def status(self, text):
             self.lines.append(text)
 
+        def version(self):
+            return "1.12"
+
         def stopped(self):
             self.asked += 1
             return self.asked > 1                                        # one look, then stop
@@ -338,3 +341,70 @@ def test_every_coin_can_trade_on_the_real_small_account(tmp_path, coin, epic, pr
     f, broker, _ = follower(tmp_path, [intent(coin, share, usd=usd, max_spread_bp=live.SPREAD_DEFAULTS[coin])], Small())
     f.step()
     assert [(o["epic"], o["size"]) for o in broker.opened] == [(epic, step)] * opened
+
+
+def rows(f, action):
+    return [r for r in map(json.loads, (f.home / "orders.jsonl").read_text().splitlines()) if r.get("action") == action]
+
+
+def test_every_signal_leaves_one_row_with_what_became_of_it(tmp_path):
+    for i, (its, acts, want, held) in enumerate((
+            ([intent()], [], "OPEN 0.001 filled", 0.001),
+            ([intent(max_spread_bp=0.1)], [], "above the 0.1 bp limit", 0),
+            ([intent(minutes_ago=25)], [], "too old to follow", 0),
+            ([intent(target=0)], [], "already matches", 0),
+            ([intent()], [{"epic": "US100", "type": "POSITION", "status": "ACCEPTED"}], "already traded", 0))):
+        f, broker, _ = follower(tmp_path / str(i), its)
+        broker.acts = acts
+        f.step()
+        if broker.opened:
+            broker.held = [("US100", "D1", "BUY", 0.001)]
+        f.step()                                                         # looked at again: no second row
+        (r,) = rows(f, "SIGNAL")
+        assert want in r["outcome"] and r["signal_id"] == its[0]["id"] and r["epic"] == "US100", r
+        assert r["target"] == its[0]["target"] and r["signal_seen_utc"] and "held_after" in r
+        assert not r.get("skipped") and not r.get("dealStatus")          # never counted as an order
+
+
+def test_a_signal_that_failed_first_says_so_and_a_missing_figure_never_repeats_an_order(tmp_path):
+    f, broker, _ = follower(tmp_path, [intent()])
+    real, f.halt_known = f.mirror_halt, False
+    f.mirror_halt = lambda: None
+    with pytest.raises(Exception, match="halt"):
+        f.step()
+    assert not rows(f, "SIGNAL") and not broker.opened                   # not handled yet
+    f.mirror_halt = real
+    f.step()
+    assert "halt couldn't be read" in rows(f, "SIGNAL")[0]["last_error"] and len(broker.opened) == 1
+    g, broker, _ = follower(tmp_path / "b", [intent()])
+    g.record = g.record_signal
+
+    def blind(it):                                                       # the account stops answering after the order
+        broker.positions = lambda: (_ for _ in ()).throw(TimeoutError())
+        g.record(it)
+    g.record_signal = blind
+    g.step()
+    assert rows(g, "SIGNAL")[0]["held_after"] is None and len(broker.opened) == 1 and len(g.done) == 1
+
+
+def test_the_log_shows_which_app_and_configuration_run(tmp_path):
+    f, _, _ = follower(tmp_path, [intent()])
+    f.version, feed = "1.12", f.feed
+    f.feed = lambda: (_ for _ in ()).throw(TimeoutError())
+    with pytest.raises(TimeoutError):
+        f.step()
+    f.feed = feed
+    f.step()
+    f.step()
+    (r,) = rows(f, "START")                                              # once a day, also when the first look failed
+    assert (r["app"], r["config"], r["revision"], r["config_problem"]) == ("1.12", SHARED["fingerprint"], SHARED["revision"], None)
+    assert "balance" in r and "leverages" in r and "signal_id" not in r
+
+
+def test_a_position_closed_by_the_app_is_named_and_stays_yours(tmp_path):
+    from bestbot_core import performance
+    f, _, _ = follower(tmp_path, [intent(target=0)], broker=Account(held=[("US100", "HAND", "BUY", 0.001)]))
+    f.step()
+    (r,) = rows(f, "CLOSE")
+    assert r["position_id"] == "HAND"
+    assert performance.execution_view(f.home / "orders.jsonl")["US100"]["deals"] == []       # closed, not opened, by BestBot

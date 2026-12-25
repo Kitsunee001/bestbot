@@ -1087,7 +1087,7 @@ class Executor:
                **({"reject_reason": c.get("rejectReason") or c.get("reason")}
                   if c.get("rejectReason") or c.get("reason") else {}),
                "level": c.get("level"), "mid": mid, "reason": reason, "broker_time": c.get("date"),
-               **({"position_id": opened_deal(c)} if kind == "OPEN" else {}),
+               **({"position_id": opened_deal(c)} if kind == "OPEN" else {"position_id": deal_id}),
                **execution_fields(side, q, c.get("level"), size, lot, mid, decided, sent, ms),
                **({"stopDistance": stop_pts} if stop_pts else {}), **({"profitDistance": tp_pts} if tp_pts else {})}
         return row, c

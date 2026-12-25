@@ -93,7 +93,7 @@ def record(row: dict, txs: list[dict] = (), closes: dict | None = None) -> dict:
 def records(rows: list[dict], txs: list[dict] = ()) -> list[dict]:
     ok = [r for r in rows if r.get("dealStatus") == "ACCEPTED" and kind_of(r)]
     # The closing row's dealId is the closed deal's: bot/capital_com.py closes whole deals only.
-    closes = {r.get("dealId"): r for r in ok if r.get("action") == "CLOSE"}
+    closes = {r.get("position_id") or r.get("dealId"): r for r in ok if r.get("action") == "CLOSE"}
     return [record(r, txs, closes) for r in ok if r.get("action") == "OPEN"]
 
 

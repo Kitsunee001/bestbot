@@ -21,7 +21,7 @@ Backtests after costs, with the corrected engine (iterations 45 to 48). They are
 - **Most of it came in 2023 and 2024.** 2025 lost 14%.
 - **US Tech 100 isn't a proven edge.** Zero is inside its range, and the same rule loses after costs on US 500, Germany 40, Japan 225 and UK 100.
 - **Never quote +17.7% for US Tech 100.** That older figure was another rule: 5:1, instant entry and no gap filter.
-- **No broker results yet.** Real fills, spread and slippage haven't been measured. `python -m bestbot_core.telemetry --orders <order log>` shows them by market, strategy and hour once there are some.
+- **No broker results yet.** Real fills, spread and slippage haven't been measured. `python -m bestbot_core.telemetry --orders <order log>` shows them by market, strategy and hour once there are some, and `python -m bestbot_core.trade_report <account.json> --orders <order log>` keeps BestBot's trades apart from yours.
 
 ## Leverage profiles
 **These tables are from 7 December 2026, before the engine was corrected.** They show another rule than the live one, and too low a fee for bitcoin above 1:1. Use the section above.
