@@ -91,6 +91,8 @@ class Follower:
         self.ex.on_settled = self.own_deal
         self.done_file = self.home / "done.json"
         self.done = self.saved(self.done_file, [])
+        self.known_file = self.home / "known.json"     # each market's last signal this app handled
+        self.known = self.saved(self.known_file, {})
         self.open_file = self.home / "open_trade.json"  # its own US Tech 100 trade, and when it must be closed
         self.skew, self.day, self.halt_known = timedelta(0), None, False
         self.etag, self.intents, self.halt_checked = None, [], 0.0
@@ -98,6 +100,7 @@ class Follower:
         self.shared: dict | None = None                # the hosted bot's configuration, as it came with the orders
         self.ex.guard = lambda: shared_config.problem(self.shared)
         self.started = None
+        self.hour, self.looks, self.look, self.problem = None, {"looks": 0, "failed": 0, "longest_gap_s": 0}, None, None
         self.version, self.outcome = version, ""       # the app's version; what became of the signal in hand
         self.errors, self.last_target = {}, {}         # each signal's last error; each market's last decision handled
 
@@ -298,6 +301,26 @@ class Follower:
                       "target": it["target"], "usd": it["usd"], "held_after": held, "outcome": self.outcome,
                       "last_error": self.errors.pop(it["id"], None), "handled_utc": self.now().isoformat()})
 
+    def record_look(self, now: datetime, error: Exception | None) -> None:
+        """One row an hour: how often the app really looked and its longest silence, by the clock on the wall (Android's
+        monotonic clock stops while the phone sleeps). And one row for each new problem: no login and no network leave
+        no other trace."""
+        text = f"{type(error).__name__}: {error}"[:300] if error else None
+        kind = type(error).__name__ if error else None  # the text can differ at every look
+        if kind != self.problem:                        # None: working again
+            self.ex.context = {}
+            self.ex._log({"action": "PROBLEM", "app": self.version, "problem": text or "over"})
+        self.problem = kind
+        hour = now.replace(minute=0, second=0, microsecond=0)
+        if self.hour and hour != self.hour:
+            self.ex.context = {}
+            self.ex._log({"action": "LOOKS", "app": self.version, "hour_utc": self.hour.isoformat(), **self.looks})
+            self.looks = {"looks": 0, "failed": 0, "longest_gap_s": 0}
+        gap = round((now - self.look).total_seconds()) if self.look else 0
+        self.looks = {"looks": self.looks["looks"] + 1, "failed": self.looks["failed"] + bool(error),
+                      "longest_gap_s": max(self.looks["longest_gap_s"], gap)}
+        self.hour, self.look = hour, now
+
     def skipped(self, news: bool, name: str, due: datetime, why: str) -> None:
         self.outcome = why
         self.ex._log({"strategy": name, "skipped": [why]})
@@ -346,12 +369,19 @@ class Follower:
             self.done = (self.done + [it["id"]])[-200:]
             self.save(self.done_file, self.done)
             self.record_signal(it)
+            last = self.known.get(market, it["utc"])    # none on a new installation: they were never for this phone
+            missed = [i["id"] for i in mine if i["id"] not in self.done and i["utc"] > last]
+            if missed:
+                self.ex._log({"action": "REPLACED", "epic": EPICS[market], "signals": missed,
+                              "outcome": "a newer signal came before the app looked"})
+            self.known[market] = it["utc"]
+            self.save(self.known_file, self.known)
         if failed:                                      # the kind that sets the pause first (run)
             raise max(failed, key=lambda e: (isinstance(e, CC.LoginRefused), isinstance(e, StillOpen)))
 
     def run(self, stopped=lambda: False) -> None:
         while not stopped():
-            now, pause = self.now(), None
+            now, pause, error = self.now(), None, None
             try:
                 self.step()
                 seen = getattr(self.api, "server_time", None)       # its last answer: usually today's first look
@@ -361,6 +391,7 @@ class Follower:
                     self.notify("BestBot is working again", "It can reach GitHub and Capital.com again.")
                 self.failing_since, self.failure_sent = None, False
             except Exception as e:                      # never stop: try again on the next look
+                error = e
                 self.status(f"Last look {now:%H:%M:%S} UTC: {type(e).__name__}: {e}"[:300])
                 self.failing_since = self.failing_since or now
                 if now - self.failing_since > ERROR_ALERT and not self.failure_sent:
@@ -371,6 +402,10 @@ class Follower:
                     pause = 300
                 elif isinstance(e, StillOpen):          # an exit: again soon, without flooding the broker or you
                     pause = 75
+            try:
+                self.record_look(now, error)
+            except Exception:                           # noqa: BLE001 (a full disk never stops the exits)
+                pass
             wake = time.monotonic() + (pause or interval(now))
             while time.monotonic() < wake and not stopped():
                 time.sleep(1)

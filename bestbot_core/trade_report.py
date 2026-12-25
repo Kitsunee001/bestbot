@@ -8,8 +8,8 @@ The output holds account results, so --out refuses a folder inside this (public)
 WHO OPENED IT, in this order; what the files can't settle is called uncertain, never guessed:
   bestbot      the deal is in BestBot's own order log
   after alert  US Tech 100, same direction, within 25 minutes of an alert, larger than BestBot's order: by hand
-  uncertain    BestBot's size after an alert but not in a log, or opened within a second of another market (a program did it)
-  manual       no BestBot signal asked for it
+  uncertain    origin unknown: BestBot's size after an alert but not in a log, or opened within a second of another market (a program did it)
+  manual       no BestBot signal asked for it, so placed by hand or by another program
 Trades of the real and the demo server are never in one table, and no backtest or simulated trade is ever read here.
 """
 from __future__ import annotations
@@ -28,8 +28,8 @@ from bot import capital_com as CC
 
 ROOT = Path(__file__).resolve().parents[1]
 NY = ZoneInfo("America/New_York")
-WHO = {"bestbot": "BestBot's own orders", "after alert": "by hand, after a BestBot alert",
-       "uncertain": "uncertain", "manual": "by hand, no BestBot signal"}
+WHO = {"bestbot": "BestBot order, confirmed", "after alert": "by hand, after a BestBot signal",
+       "uncertain": "origin unknown", "manual": "no BestBot signal"}
 BESTBOT_US_LOT = 0.001                 # what every US Tech 100 alert so far asked for (account_usd 20)
 ALERT_MINUTES, ENTRY_MINUTES = 25, 20  # matched to an alert; still inside the strategy's own entry window
 SIZES = ((10, "under $10"), (25, "$10 to $25"), (float("inf"), "$25 and over"))
@@ -132,6 +132,7 @@ def trades(account: dict, log: list[dict] = (), alerts: list[dict] = ()) -> list
             "overnight": round(sum(v for (_, k), v in nights.items() if k == d["deal"]), 2), "exit_utc": c["t"].isoformat(timespec="milliseconds") if c else None,
             "exit_price": c["level"] if c else None,
             "exit_by": {"SL": "stop-loss", "TP": "take-profit"}.get(c["source"], "an order") if c else "still open",
+            "return_bp": round(side * (c["level"] / o["level"] - 1) * 1e4, 1) if c else None,
             "pnl": round(money("TRADE"), 2) if c else None, "followed_rules": ok, "broken": broken})
     return out
 
@@ -167,6 +168,9 @@ def report(rows: list[dict], log: list[dict] = ()) -> str:
         out += [f"| {title} | closed | won | P/L | overnight |", "|---|---:|---:|---:|---:|"]
         out += [f"| {k} | {n} | {w} | {p:+.2f} | {s:+.2f} |" for k, n, w, p, s in group(rows, key)] + [""]
     own = [r for r in rows if r["who"] == "bestbot" and r["pnl"] is not None]
+    fine = [r for r in rows if r["followed_rules"] == "yes" and r["pnl"] is not None]
+    out += [f"Kept to the strategy's rules in full: {sum(r['who'] == 'bestbot' for r in fine)} confirmed BestBot trades and "
+            f"{sum(r['who'] == 'uncertain' for r in fine)} of unknown origin. Only the confirmed ones measure the strategy.", ""]
     if len(own) < 30:
         out += [f"BestBot has {len(own)} confirmed closed trades here. That is too few to say whether a strategy makes money.", ""]
     after = [r["waiting_cost_bp"] for r in rows if r["waiting_cost_bp"] is not None]
@@ -183,7 +187,7 @@ def report(rows: list[dict], log: list[dict] = ()) -> str:
     for r in rows:
         if r["signal_utc"]:
             out += [f"- {r['filled_utc'][:19]} {r['direction']} {r['size']:g} {r['market']} at {r['fill_price']}: {WHO[r['who']]} "
-                    f"({r['why']}); out at {r['exit_price']} by {r['exit_by']}, P/L {r['pnl']}; rules followed: {r['followed_rules']}"
+                    f"({r['why']}); out at {r['exit_price']} by {r['exit_by']}, {r['return_bp']} bp, P/L {r['pnl']}; rules followed: {r['followed_rules']}"
                     + (f" ({r['broken']})" if r["broken"] else "")]
     return "\n".join(out) + "\n"
 

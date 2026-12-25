@@ -241,7 +241,7 @@ def test_the_android_entry_point_uses_the_bridge_and_stops_when_asked(tmp_path, 
             self.lines.append(text)
 
         def version(self):
-            return "1.12"
+            return "1.13 (abc1234)"
 
         def stopped(self):
             self.asked += 1
@@ -408,3 +408,41 @@ def test_a_position_closed_by_the_app_is_named_and_stays_yours(tmp_path):
     (r,) = rows(f, "CLOSE")
     assert r["position_id"] == "HAND"
     assert performance.execution_view(f.home / "orders.jsonl")["US100"]["deals"] == []       # closed, not opened, by BestBot
+
+
+def test_signals_replaced_while_the_phone_was_away_are_named(tmp_path):
+    first, missed, last = intent(minutes_ago=100), intent(target=-1, minutes_ago=60), intent(target=0, minutes_ago=6)
+    f, broker, _ = follower(tmp_path, [first])
+    f.step()
+    assert not rows(f, "REPLACED")                                       # a new installation: nothing was missed
+    f.http.intents, f.etag = [first, missed, last], None
+    f.step()
+    f.step()
+    (r,) = rows(f, "REPLACED")
+    assert r["signals"] == [missed["id"]] and [x["signal_id"] for x in rows(f, "SIGNAL")] == [first["id"], last["id"]]
+
+
+def test_the_log_proves_the_app_kept_looking_or_shows_its_silence_and_problems(tmp_path, monkeypatch):
+    f, _, _ = follower(tmp_path, [])
+    f.version, plan = "1.13 (abc1234)", iter([0, 300, 600, 2400, 3300, 3700])     # silent for 30 minutes, then another hour
+    base, steps = NOW.replace(minute=0), iter([None, "down", "down", None, None, None])
+    clock = {"t": base}
+    f.clock = lambda: clock["t"]
+    n = {"left": 6}
+
+    def step():
+        if next(steps):
+            raise TimeoutError("no network")
+
+    def stopped():                                                       # asked before each look: the next one's time
+        if n["left"]:
+            n["left"] -= 1
+            clock["t"] = base + timedelta(seconds=next(plan))
+            return False
+        return True
+    f.step = step
+    monkeypatch.setattr(F, "interval", lambda now: 0)
+    f.run(stopped)
+    (r,) = rows(f, "LOOKS")
+    assert (r["looks"], r["failed"], r["longest_gap_s"], r["app"]) == (5, 2, 1800, "1.13 (abc1234)")
+    assert [x["problem"] for x in rows(f, "PROBLEM")] == ["TimeoutError: no network", "over"]      # once each, not per look
