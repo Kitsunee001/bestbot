@@ -162,3 +162,25 @@ def test_a_slow_answer_is_not_a_wrong_clock(monkeypatch, off, takes, want):
         return r
     monkeypatch.setattr(T, "datetime", Clock)
     assert abs(T.clock_skew_s(head) - want) <= 1.0
+
+
+def test_a_whole_real_session_on_time_enters_and_leaves_within_seconds(monkeypatch):
+    """22 December 2026 through the on-time slots alone. That day's own runs published the short 369 s after 12:30 and its
+    close 16 minutes after 15:30, and the account's two shorts were closed at 15:48:25."""
+    from bestbot_core import brackets as B
+    from bestbot_core import live
+    from bot import alerts as A
+    c, sent, st = Clock(0), [], {}
+    after = lambda k: (c.t - T.due_time(DAY, k)).total_seconds()
+    monkeypatch.setattr(B, "bracket_order", lambda ex, s, new, *a: sent.append(("open", new, after(K))))
+    monkeypatch.setattr(A, "trade", lambda ex, key, name, target, *a, **k: sent.append(("close", target, after(359))))
+    monkeypatch.setattr(B.D, "append", lambda row: None)
+    out = SimpleNamespace(send=lambda *a, **k: None)
+    run = B.make_pass({**live.settings(), "us100_exit_time": "15:30"})
+    for k in P.CHECKS:
+        c.t = T.due_time(DAY, k) - pd.Timedelta(minutes=3)
+        bot = SimpleNamespace(load_state=lambda: st, FEED=None)
+        assert T.prepare(bot, live_feed(c, k=k), c.now, c.sleep, lambda: 0.0)
+        run(st, out, 40.0, bot.FEED, c.t.tz_convert(T.NY), None, 1.0)
+    assert [(w, t) for w, t, _ in sent] == [("open", -1), ("close", 0)] and len(st["us_done"]) == 12
+    assert all(3 <= s < 10 for *_, s in sent), sent
