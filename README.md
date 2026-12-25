@@ -143,6 +143,7 @@ Menu 12 (`BestBot.exe mix`) paper-tests the strongest mix from the multi-market 
 - When the copies differ, are damaged, or can't be read, nothing new opens. Closing still works.
 - `config/capital.json` is about one computer only: demo or real money, and automatic orders or not. A limit written there can only lower the shared one.
 - On a Capital.com account smaller than `account_usd` by over 20%, sizes shrink with it, but not below Capital.com's smallest order, which uses the account's leverage (your decision, 2026-12-25). The loss limits are at most a share of the account: 25% a day, 5% per US Tech 100 trade at its stop-loss, and 50% for a repeat of a coin's worst day.
+- **Smallest coin orders:** when at least 5 of the 9 rules are long and the target is below Capital.com's smallest order, BestBot buys that order, unless it is over 25% larger than all of the coin's money (since 2026-12-25).
 
 - **`config\bot.json`:**
   - `profile`: `conservative`, `balanced`, `aggressive` or `reference_1x`;
@@ -194,7 +195,7 @@ All of these are set in `config\capital.json`. Menu 5 shows the current values.
 - **The hosted copy can't see your account.** Its daily stop uses model prices.
 
 ## Protections from the research
-- **Spread filter:** no new position opens when the spread is wider than `max_spread_bp` in `config\bot.json`: 3 bp for US Tech 100, 50 bp for bitcoin. US Tech 100 intraday momentum breaks even at about 4.4 bp. Exits are never blocked.
+- **Spread filter:** no new position opens when the spread is wider than `max_spread_bp` in `config\bot.json`: 3 bp for US Tech 100, 50 bp for bitcoin and ether, 75 bp for XRP (its usual spread is 50 bp). US Tech 100 intraday momentum breaks even at about 4.4 bp. Exits are never blocked.
 - **Minimum-step sizes:** the alerts give each trade in Capital.com's minimum steps (0.001 US Tech 100 contract, 0.0001 BTC). US Tech 100 alerts say "skip" when your size is below one step. Bitcoin, Ether and XRP alerts give the total to hold; below one step they say "hold none (sell any you have)", which is also right after a SELL.
 - **EU leverage cap:** a warning shows when a profile uses more than the EU retail limit of 2:1 on crypto.
 

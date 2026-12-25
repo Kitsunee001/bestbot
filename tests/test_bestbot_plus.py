@@ -82,7 +82,7 @@ def test_alt_pass_alerts_once_a_day_and_pushes_changes():
     shares["ETH-USD"] = 1.0
     p(st, out, pd.Timestamp("2026-12-09 00:30", tz="UTC"))
     eth, xrp = out.sent[2], out.sent[3]
-    assert eth["push"] and eth["title"] == "Ether: no trade at your size (trend 100%, was 0%)" and "hold none" in eth["body"]  # $1.50 < 0.001 ETH
+    assert eth["push"] and eth["title"] == "Ether: BUY up to 100% (was 0%)" and "hold 0.001 ETH" in eth["body"]  # $1.50 < 0.001 ETH
     assert not xrp["push"] and "no change" in xrp["title"]
 
 
@@ -128,4 +128,13 @@ def test_coin_targets_go_to_the_order_path_for_the_phone():
     A = types.SimpleNamespace(trade=lambda ex, key, name, target, usd, reason: orders.append((key, target, usd)))
     p = AC.make_pass({"alt_usd": {"ETH-USD": 1.5, "XRP-USD": 1.5}}, fake_target({"ETH-USD": 1.0, "XRP-USD": 0.0}), A=A)
     p({}, Out(), pd.Timestamp("2026-12-08 00:30", tz="UTC"))
-    assert orders == [("ETH-USD", 1.0, 1.5), ("XRP-USD", 0.0, 1.5)]
+    assert [o[:2] for o in orders] == [("ETH-USD", 1.0), ("XRP-USD", 0.0)] and orders[1][2] == 1.5
+    assert orders[0][2] == pytest.approx(1.2 * 0.001 * fake_target({"ETH-USD": 1.0})("ETH-USD")["close"])
+
+
+@pytest.mark.parametrize("usd,share,step,want", [
+    (1.5, 5 / 9, 1.56, 1.2 * 1.56), (1.5, 1.0, 1.56, 1.2 * 1.56), (9.0, 5 / 9, 4.95, 1.2 * 4.95),   # the smallest order
+    (1.5, 4 / 9, 1.56, 1.5 * 4 / 9), (1.5, 1.0, 1.9, 1.5), (0.0, 1.0, 1.56, 0.0),       # few rules long; too large an order
+    (9.0, 1.0, 4.95, 9.0), (150.0, 5 / 9, 1.56, 150 * 5 / 9)])                           # already above it: unchanged
+def test_a_strong_coin_signal_gets_the_smallest_order(usd, share, step, want):
+    assert AC.order_money(usd, share, step) * share == pytest.approx(want)

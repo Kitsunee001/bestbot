@@ -71,6 +71,15 @@ def coin_target(coin: str, refresh: bool = True) -> dict:
             "long": longs, "short": shorts, "data": note}
 
 
+def order_money(usd: float, share: float, step: float) -> float:
+    """The coin's money to size its order with (2026-12-25, your decision that every strategy can trade on a small
+    account). With at least half of the rules long, a target under Capital.com's smallest order (`step`, in dollars)
+    becomes that order, if it is at most a quarter larger than all of the coin's money. 1.2 steps leave room for the
+    price to rise before the phone looks; the phone rounds down to one."""
+    lift = share >= 0.5 and step <= 1.25 * usd and usd * share < 1.2 * step
+    return 1.2 * step / share if lift else usd
+
+
 def size_note(coin: str, usd_target: float, price: float) -> str:
     c = COINS[coin]
     if usd_target <= 0:
@@ -89,7 +98,8 @@ def size_note(coin: str, usd_target: float, price: float) -> str:
 def coin_message(coin: str, prev: float | None, t: dict, usd: float) -> tuple[str, str]:
     name = COINS[coin]["name"]
     now = f"{t['share']:.0%} of your {name} money (${t['share'] * usd:,.2f} of ${usd:,.2f})"
-    note = size_note(coin, t["share"] * usd, t["close"]) if t["share"] > 0 else ""
+    money = order_money(usd, t["share"], COINS[coin]["lot"] * t["close"])
+    note = size_note(coin, t["share"] * money, t["close"]) if t["share"] > 0 else ""
     if prev is None:
         title = f"{name}: target {t['share']:.0%} of your {name} money"
     elif abs(prev - t["share"]) < 1e-9:
@@ -137,7 +147,8 @@ def make_pass(s: dict, target_fn=coin_target, A=None):
                      push=changed or prev is None)
             st[f"{key}_share"], st[f"{key}_checked"] = t["share"], today
             if A is not None:                               # hosted: published for the phone (bestbot_core/intents.py)
-                A.trade(ex, coin, f"{COINS[coin]['name']} trend", t["share"], usd,
+                A.trade(ex, coin, f"{COINS[coin]['name']} trend", t["share"],
+                        order_money(usd, t["share"], COINS[coin]["lot"] * t["close"]),
                         f"target {t['share']:.0%} after the {t['date']} close")
 
     return alt_pass
