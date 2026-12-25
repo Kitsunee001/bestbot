@@ -1,7 +1,7 @@
 {
  "btc_share": 0.0,
  "btc_checked": "2026-12-25",
- "us_day": "2026-12-24",
+ "us_day": "2026-12-25",
  "us_done": [],
  "us_pos": 0,
  "us_close_sent": false,
@@ -39,5 +39,6 @@
  "alt_XRP-USD_logged": [
   "2026-12-24",
   0.1111111111111111
- ]
+ ],
+ "us_ordered": false
 }
