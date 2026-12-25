@@ -53,6 +53,7 @@ def test_result_overnight_account_size_and_rules():
     assert r["submitted_utc"] is None and r["slippage_bp"] is None   # nobody recorded them, so they stay empty
     text = R.report([r])
     assert "no trade can be confirmed as BestBot's" in text and "too few" in text and "| under $10, by hand" in text
+    assert r["return_bp"] == 37.0 and "0 confirmed BestBot trades and 0 of unknown origin" in text
 
 
 def test_kinds_never_mix_and_nothing_is_written_into_the_repository(tmp_path):

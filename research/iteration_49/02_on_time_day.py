@@ -49,9 +49,11 @@ def main() -> None:
     orders = {i["due"][:16]: (i, t) for i, t in ours if i["target"]}
     orders_out = [(i, t) for i, t in ours if not i["target"]]
     fills = json.loads(Path(sys.argv[2]).read_text()) if len(sys.argv) > 2 else {"activity": [], "minutes": {}}
-    app = {r.get("signal_id"): r for r in T.read_log(Path(sys.argv[3])) if r.get("action") == "SIGNAL"} if len(sys.argv) > 3 else None
+    log = [r for r in T.read_log(Path(sys.argv[3])) if r["utc"][:10] == day] if len(sys.argv) > 3 else []
+    app = {r.get("signal_id"): r for r in log if r.get("action") == "SIGNAL"} if len(sys.argv) > 3 else None
+    real = {r["signal_id"]: r for r in T.records(log)}
     seen = Counter()
-    delays = {"data read": [], "computed": [], "published": []}
+    delays = {k: [] for k in ("run ready", "data read", "computed", "published", "app saw it", "order sent", "acknowledged", "filled")}
     said = lambda i: ("log not given" if app is None else "NEVER SAW IT" if i not in app else
                       f"seen {app[i]['signal_seen_utc'][11:19]} UTC, {app[i]['outcome']}, then held {app[i]['held_after']}")
     for r in rows:
@@ -62,10 +64,15 @@ def main() -> None:
         late = lambda x: None if not x else round((datetime.fromisoformat(x) - due).total_seconds(), 1)
         same = "no decision" if "intended" not in r else "same" if D.replay(r) == r["intended"] else "DIFFERENT"
         order, when = orders.get(due.isoformat()[:16], (None, None))
-        t = {"data read": late(r.get("data_utc")), "computed": late(r.get("computed_utc")), "published": late(when and when.isoformat())}
+        o, a = real.get((order or {}).get("id"), {}), (app or {}).get((order or {}).get("id"), {})
+        at = lambda x: late(T.utc(x) and T.utc(x).isoformat())
+        t = {"run ready": late(r.get("process_start_utc")), "data read": late(r.get("data_utc")), "computed": late(r.get("computed_utc")),
+             "published": late(when and when.isoformat()), "app saw it": at(a.get("signal_seen_utc")), "order sent": at(o.get("sent_utc")),
+             "acknowledged": at(o.get("acknowledged_utc")), "filled": at(o.get("executed_utc"))}
         for k, v in t.items():
             delays[k] += [v] if v is not None else []
-        print(f"  {due:%H:%M} UTC  {r['status']:10}  {r.get('signal', '-'):5}  {t}  recomputed: {same}")
+        print(f"  {due:%H:%M} UTC  {r['status']:10}  {r.get('signal', '-'):5}  recomputed: {same}; seconds after the half hour: "
+              + ", ".join(f"{k} {v}" for k, v in t.items() if v is not None))
         seen["checks"] += 1
         seen["without a decision"] += "intended" not in r
         if order:
@@ -80,6 +87,9 @@ def main() -> None:
                   f"; fills: {[(a['dateUTC'], a.get('source'), (a.get('details') or {}).get('level')) for a in near] or 'none read'}")
     for i, t in orders_out:
         print(f"  end-of-day close published {t.astimezone(UTC):%H:%M:%S} UTC (the rule: 20:30 in winter); the app: {said(i['id'])}")
+    for r in log:
+        if r.get("action") in ("START", "LOOKS", "PROBLEM", "REPLACED"):
+            print("  app, " + ", ".join(f"{k} {v}" for k, v in r.items() if k not in ("server", "result_type", "leverages")))
     print("Counted apart: " + (", ".join(f"{v} {k}" for k, v in seen.items()) or "no check ran (weekend, holiday or half day)") + ". A full day has 12 checks.")
     for k, v in delays.items():
         if v:
