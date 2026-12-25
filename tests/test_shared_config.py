@@ -9,7 +9,7 @@ from bot import capital_com as CC
 from bot import shared_config as SC
 from bestbot_core import intents
 from tests.test_phone import F, SHARED, Account, follower, intent
-from tests.test_safeguards import RULES, Broker, executor
+from tests.test_safeguards import BTC_RULES, RULES, Broker, executor
 
 CFG = json.loads(CC.SHARED.read_text(encoding="utf-8"))
 
@@ -105,11 +105,54 @@ def test_every_opening_order_reports_what_it_commits(tmp_path):
     assert "largest planned loss 0.14" in asked[-1] and "BestBot plans with 20.00" in asked[-1]
 
 
-def test_an_account_smaller_than_planned_opens_nothing(tmp_path, capsys):
-    broker = Broker(equity=7.0)
-    ex, _, _ = executor(tmp_path, broker, account_usd=20.0)
-    assert ex.target("t", "US100", 0.001, 25000.0, dict(RULES), "r", stop_frac=0.005) == [] and broker.opened == []
-    assert "too large" in capsys.readouterr().out
+@pytest.mark.parametrize("free,indices,opened", [(5.46, 50, 1), (0.40, 50, 0), (5.46, 2, 0), (5.46, None, 1), (1.0, None, 0)])
+def test_a_small_account_trades_the_planned_size_while_its_own_leverage_covers_it(tmp_path, capsys, free, indices, opened):
+    """25 Dec 2026, Islam's decision. $25 of US Tech 100 needs $0.50 at 50:1 and $12.50 at 2:1; when the account's
+    leverage can't be read, the market's own 5% margin counts."""
+    broker = Broker(equity=free)
+    broker.accounts = lambda: [{"preferred": True, "currency": "USD",
+                                "balance": {"balance": 5.46, "profitLoss": 0.0, "available": free}}]
+    broker.preferences = lambda: {"leverages": {"INDICES": {"current": indices}}}
+    ex, asked, _ = executor(tmp_path, broker, account_usd=20.0)
+    ex.target("t", "US100", 0.001, 25000.0, {**RULES, "_margin_pct": 5.0}, "r", stop_frac=0.005)
+    assert [o["size"] for o in broker.opened] == [0.001] * opened
+    assert "BestBot plans with 20.00" in asked[-1] if opened else "is more than the" in capsys.readouterr().out
+
+
+def small(tmp_path, eq, **kw):
+    broker = Broker(equity=eq, **kw)
+    broker.preferences = lambda: {"leverages": {"INDICES": {"current": 50}, "CRYPTOCURRENCIES": {"current": 5}}}
+    return broker, executor(tmp_path, broker, account_usd=20.0, max_trade_risk_usd=0.5)[0]
+
+
+@pytest.mark.parametrize("epic,rules,price,planned,eq,size", [
+    ("US100", RULES, 25000.0, 0.004, 10.0, 0.002), ("US100", RULES, 25000.0, 0.004, 5.46, 0.001),
+    ("US100", RULES, 25000.0, 0.001, 5.46, 0.001), ("US100", RULES, 25000.0, 0.004, 17.0, 0.004),
+    ("US100", RULES, 25000.0, 0.0009, 5.46, None), ("BTCUSD", BTC_RULES, 43000.0, 0.0002, 5.46, 0.0001)])
+def test_a_small_account_trades_a_smaller_size_down_to_the_smallest_order(tmp_path, epic, rules, price, planned, eq, size):
+    broker, ex = small(tmp_path, eq)
+    ex.target("t", epic, planned, price, dict(rules), "r", stop_frac=0.002 if epic == "US100" else None)
+    assert [o["size"] for o in broker.opened] == ([] if size is None else [size])
+
+
+def test_the_loss_limits_shrink_with_the_account_and_never_grow(tmp_path):
+    _, ex = small(tmp_path, 5.46)
+    assert ex.limit("max_trade_risk_usd") == pytest.approx(0.273) and ex.limit("max_btc_stress_loss_usd") == pytest.approx(2.73)
+    assert ex.daily_result()["limit"] == pytest.approx(1.365)
+    _, big = small(tmp_path / "big", 1000.0)
+    assert big.limit("max_trade_risk_usd") == 0.5 and big.daily_result()["limit"] == 5.0
+    broker, ex = small(tmp_path / "wide", 5.46)                                  # a 1.5% stop would lose $0.39
+    assert ex.target("t", "US100", 0.001, 25000.0, dict(RULES), "r", stop_frac=0.015) == [] and broker.opened == []
+
+
+def test_a_quarter_of_a_small_account_lost_today_stops_new_trades(tmp_path):
+    broker, ex = small(tmp_path, 5.46)
+    ex.daily_result()                                                   # the day starts at 5.46: the limit is 1.365
+    broker.eq = 4.11
+    assert not ex.daily_result()["hit"]
+    broker.eq = 4.09
+    assert ex.daily_result()["hit"] and ex.daily_result()["limit"] == pytest.approx(1.365)
+    assert ex.target("t", "US100", 0.001, 25000.0, dict(RULES), "r", stop_frac=0.002) == [] and broker.opened == []
 
 
 @pytest.mark.parametrize("snap,why", [({"bid": 25099.0, "offer": 25101.0}, "moved"), ({"marketStatus": "CLOSED"}, "CLOSED"),

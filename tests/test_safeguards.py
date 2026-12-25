@@ -480,7 +480,7 @@ def test_auto_trade_alerts_when_an_order_outcome_is_unknown(tmp_path):
 
 def test_ether_and_xrp_get_the_worst_day_cap_with_their_own_worst_days(tmp_path):
     """2026-12-18: the phone trades ether and XRP like bitcoin, without a stop-loss, under max_btc_stress_loss_usd."""
-    broker = Broker()
+    broker = Broker(equity=1e6)
     ex, asked, _ = executor(tmp_path, broker, epics={"bitcoin": "BTCUSD", "us100": "US100", "XRP-USD": "XRPUSD"},
                             max_btc_stress_loss_usd=20000.0, max_order_usd=1e6, max_total_usd=1e6)
     rules = {"minDealSize": {"value": 1}, "minSizeIncrement": {"value": 1}, "_lotSize": 1.0, "_bid": 24999.0,

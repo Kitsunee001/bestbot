@@ -101,7 +101,9 @@ COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0,   # as bestbot_core/altc
 MAX_MOVE = {"us100": 0.002}     # an opening order isn't sent when the price moved more than this since it was sized: half
 MAX_MOVE_COIN = 0.01            # of a usual US Tech 100 stop, and 1% for the coins
 DOUBLE_WATCH_S = 600            # how long after a fill to look for another device's same order
-BALANCE_GAP = 0.2               # nothing opens when the account holds this much less than BestBot plans with
+BALANCE_GAP = 0.2               # an account this much smaller than BestBot plans with trades smaller sizes (Executor.fitted)
+ACCOUNT_SHARE = {"daily_loss_stop": 0.25, "max_trade_risk_usd": 0.05, "max_btc_stress_loss_usd": 0.5}   # the most of the
+                                # account each limit may be (2026-12-25, your decision: "risk less" on a small account)
 MAX_QUOTE_AGE_S = 120.0         # an older price opens nothing (closing still goes through)
 SETTLE_UNKNOWN_S = 60.0         # an order without an answer is looked up on the account after this long
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
@@ -512,6 +514,27 @@ class Executor:
         self.account = {"equity": eq, "available": bal.get("available"), "currency": acc.get("currency")}
         return eq
 
+    def limit(self, key: str) -> float:
+        """A loss limit of the configuration, or its share of the account when that is less. 0: no limit."""
+        lim = float(self.cfg.get(key) or 0.0)
+        if lim <= 0:
+            return 0.0
+        if not self.account:
+            self.equity()
+        return min(lim, max(ACCOUNT_SHARE[key] * self.account["equity"], 0.01))
+
+    def fitted(self, units: float, rules: dict) -> float:
+        """The planned size, in proportion on an account over 20% smaller than planned, but not below the market's
+        smallest order. A plan below that order still opens nothing, and the plan is never exceeded."""
+        plan = float(self.cfg.get("account_usd") or 0.0)
+        if not units or not plan or round_size(abs(units), rules) <= 0:
+            return units
+        part = self.equity() / plan
+        if part >= 1 - BALANCE_GAP:
+            return units
+        least = float((rules.get("minDealSize") or {}).get("value") or 0.0)
+        return math.copysign(max(round_size(abs(units) * part, rules), least), units)
+
     def daily_result(self, now: datetime | None = None) -> dict:
         """Today's result since 00:00 UTC in the account's currency, and whether the daily loss stop is reached.
 
@@ -544,13 +567,15 @@ class Executor:
                     pnl += tx_amount(t)
         except Exception as e:                       # the history is a correction; the equity change still counts
             note = f"today's earlier P/L and transfers couldn't be read from Capital.com ({type(e).__name__})"
+        # of the day's start (or more, after a deposit): a loss doesn't shrink the limit it is measured against
         limit = float(self.cfg.get("daily_loss_stop") or 0.0)
+        limit = min(limit, max(ACCOUNT_SHARE["daily_loss_stop"] * max(eq, float(st["start_equity"])), 0.01))
         hit = limit > 0 and -pnl >= limit - 1e-9
         if hit and not st.get("notified"):
             st["notified"] = True
             f.write_text(json.dumps(st))
             self.alert("Capital.com: daily loss limit reached",
-                       f"Today's result is {pnl:+,.2f} (limit -{limit:,.2f}, daily_loss_stop in config/capital.json). "
+                       f"Today's result is {pnl:+,.2f} (limit -{limit:,.2f}: daily_loss_stop, at most a quarter of the account). "
                        "BestBot opens nothing new until 00:00 UTC; closing positions still goes through.")
         return {"pnl": pnl, "limit": limit, "hit": hit, "equity": eq, "start_equity": float(st["start_equity"]),
                 "note": note}
@@ -715,15 +740,15 @@ class Executor:
         position this order adds to (0 after closing everything)."""
         cfg = self.cfg
         if stop_pts:
-            limit = float(cfg.get("max_trade_risk_usd") or 0.0)
+            limit = self.limit("max_trade_risk_usd")
             per = stop_risk_usd(1.0, lot, stop_pts, spread_pts, price, cfg)
             risk, cut = per * size, ""
             if limit > 0 and risk > limit + 1e-12:
                 fit = round_size(limit / per, rules) if per > 0 else 0.0
                 if fit <= 0:
                     return 0.0, risk, (f"its worst case at the stop-loss, about ${risk:,.2f} with the spread, the slippage "
-                                       f"allowance and fees, is above your limit of ${limit:,.2f} (max_trade_risk_usd in "
-                                       "config/capital.json), even at the minimum size")
+                                       f"allowance and fees, is above your limit of ${limit:,.2f} (max_trade_risk_usd, "
+                                       "at most 5% of the account), even at the minimum size")
                 cut = f" Size cut from {size:g} to {fit:g} to stay within it."
                 size, risk = fit, per * fit
             lim = f"your limit ${limit:,.2f}" if limit > 0 else "no limit set"
@@ -731,7 +756,7 @@ class Executor:
                                 f"allowance and fees ({lim}).{cut}")
         coin = no_stop_coin(cfg, epic)
         if coin:
-            cap = float(cfg.get("max_btc_stress_loss_usd") or 0.0)
+            cap = self.limit("max_btc_stress_loss_usd")
             name, drop = coin
             per = stress_loss_usd(1.0, lot, price, spread_pts, cfg, drop)
             total, cut = per * (held + size), ""
@@ -741,7 +766,7 @@ class Executor:
                 if fit <= 0:
                     return 0.0, total, (f"{name} has no stop-loss in this strategy, and a repeat of its worst day "
                                         f"(-{drop:g}%) would cost your position about ${total:,.2f}, above your limit of "
-                                        f"${cap:,.2f} (max_btc_stress_loss_usd in config/capital.json)")
+                                        f"${cap:,.2f} (max_btc_stress_loss_usd, at most half of the account)")
                 cut = f" Size cut from {size:g} to {fit:g} to stay within it."
                 size, total = fit, per * (held + fit)
             lim = f"your limit ${cap:,.2f}" if cap > 0 else "no limit set"
@@ -764,22 +789,22 @@ class Executor:
                      rules: dict, closing: float = 0.0) -> tuple[dict, str | None]:
         """(everything an opening order commits, why it isn't sent or None). Uses what was already read, except the
         account when no loss limit read it. closing: units this same order closes first; their margin is free by then
-        (without it, making a position smaller on a full account closed all of it and opened nothing, 2026-12-24)."""
+        (without it, making a position smaller on a full account closed all of it and opened nothing, 2026-12-24).
+        An account smaller than planned trades on its leverage while the margin fits (2026-12-25, your decision; until
+        then nothing opened below 80% of account_usd)."""
         if not self.account:
             self.equity()
         eq, usd = self.account["equity"], size * lot * price
-        pct = rules.get("_margin_pct")
         key = next((k for k, e in (self.cfg.get("epics") or {}).items() if e == epic), None)
         kind = {"us100": "INDICES", "QQQ": "SHARES"}.get(key, "CRYPTOCURRENCIES")
+        lev = self.leverages().get(kind)                # the account's own; the market's margin is only a default
+        pct = 100 / lev if lev else rules.get("_margin_pct")
         out = {"market": epic, "balance": round(eq, 2), "currency": self.account.get("currency"),
-               "configured_balance": self.cfg.get("account_usd"), "leverage_on_account": self.leverages().get(kind),
+               "configured_balance": self.cfg.get("account_usd"), "leverage_on_account": lev,
                "notional": round(usd, 2), "margin": round(usd * pct / 100, 2) if pct else None,
                "available": self.account.get("available"), "max_loss": round(risk, 2),
                "exposure_after": round(self._other_usd(epic) + held * lot * price + usd, 2)}
-        plan, free = out["configured_balance"], out["available"]
-        if plan and eq < (1 - BALANCE_GAP) * float(plan):
-            return out, (f"BestBot plans with {float(plan):,.2f} (account_usd in config/bot.json) but the account holds "
-                         f"{eq:,.2f}, so its positions would be too large")
+        free = out["available"]
         room = float(free or 0.0) + closing * lot * price * (pct or 0.0) / 100
         if out["margin"] is not None and free is not None and out["margin"] > room:
             return out, f"the margin, {out['margin']:,.2f}, is more than the {room:,.2f} available"
@@ -810,6 +835,7 @@ class Executor:
         unit_usd = price * lot
         cap_units = float(self.cfg["max_order_usd"]) / unit_usd
         want = math.copysign(min(abs(target_units), cap_units), target_units) if target_units else 0.0
+        want = self.fitted(want, rules)
         if want and net and round_size(abs(want), rules) <= 0:
             want = 0.0      # below one step: no position. The $5 band alone kept a $4.57 step forever (2026-12-15)
         same_side = (want > 0 and net > 0) or (want < 0 and net < 0)
