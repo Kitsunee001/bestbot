@@ -43,7 +43,8 @@ RUNS = ROOT / "logs" / "runs.jsonl"                # one record per hosted run (
 BACKGROUND_LOG = ROOT / "logs" / "background.log"
 LOT_US, LOT_BTC = 0.001, 0.0001         # Capital.com's minimum trade sizes (its market pages, 2026-12-07)
 NDX_PER_QQQ = 41.1                      # US Tech 100 points per QQQ dollar (HistData vs Yahoo closes, 2026-11-13)
-SPREAD_DEFAULTS = {"us100": 3.0, "bitcoin": 50.0, "ETH-USD": 50.0, "XRP-USD": 50.0, "QQQ": 15.0}
+SPREAD_DEFAULTS = {"us100": 3.0, "bitcoin": 50.0, "ETH-USD": 50.0, "XRP-USD": 75.0, "QQQ": 15.0}   # XRP's real spread
+# is 50 bp at every hour (1,830 minutes on the account, 24 Dec 2026): a 50 bp limit refused half of its orders by chance
 EU_CRYPTO_CAP = 2
 SCHEDULED_LATE_MIN = 45                 # scheduled runs (BESTBOT_SCHEDULED=1) start minutes late; alerts still go out
 _ORIG: dict = {}                        # bot.alerts' own functions, so repeated runs in one process never stack patches
@@ -187,11 +188,13 @@ def btc_risk_note(usd_target: float, price: float, max_spread_bp: float, cfg: di
 
 def patch_alerts(A, s: dict) -> None:
     """Profile stop, leverage-aware texts with minimum-step sizes; the signal code itself is untouched."""
+    from bestbot_core.altcoins import order_money
     btc_message, us100_message = _orig(A, "btc_message"), _orig(A, "us100_message")
 
     def btc_msg(prev, b, usd):
         title, body = btc_message(prev, b, usd)
         body = body.replace("At 1:1, no leverage.", leverage_text(usd * b["share"], s["lev_btc"]))
+        usd = order_money(usd, b["share"], LOT_BTC * b["close"])
         note = btc_lot_note(usd * b["share"], b["close"])
         if b["share"] > 0 and (prev is None or b["share"] > prev + 1e-9) and "hold none" not in note:
             risk = btc_risk_note(usd * b["share"], b["close"], s["max_spread_bp"]["bitcoin"])

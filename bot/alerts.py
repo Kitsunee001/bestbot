@@ -280,7 +280,9 @@ def btc_pass(st: dict, out: Alerts, usd: float, now_utc: pd.Timestamp, force: bo
     changed = prev is not None and abs(prev - b["share"]) > 1e-9
     out.send(title, body, "btc", {"share": b["share"], "prev": prev, "bar": b["date"]}, push=changed or prev is None)
     st["btc_share"], st["btc_checked"] = b["share"], today
-    trade(ex, "bitcoin", "Bitcoin trend", b["share"], usd, f"target {b['share']:.0%} after the {b['date']} close")
+    from bestbot_core import altcoins, live                 # here: they import this module
+    money = altcoins.order_money(usd, b["share"], live.LOT_BTC * b["close"])
+    trade(ex, "bitcoin", "Bitcoin trend", b["share"], money, f"target {b['share']:.0%} after the {b['date']} close")
 
 
 def us100_pass(st: dict, out: Alerts, usd: float, feed, now_ny: pd.Timestamp, ex=None, stop_k: float = 0.0) -> None:

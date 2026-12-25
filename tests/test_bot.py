@@ -30,8 +30,10 @@ def test_alert_texts_state_leverage_and_margin():
         live.patch_alerts(A, {"lev_btc": 2, "lev_us": 5, "us_stop_sigma": 1.0, "max_spread_bp": {"us100": 3.0, "bitcoin": 50.0}})
         b = {"date": "2026-12-05", "share": 0.5, "close": 60000.0, "long": ["x"] * 5, "short": []}
         assert "At 2:1 leverage (margin about $25.00)." in A.btc_message(0.0, b, 100.0)[1]
-        small = {**b, "share": 5 / 9}                                      # $5 of $9: below one 0.0001 BTC step ($6)
-        assert A.btc_message(0.0, small, 9.0)[0] == "Bitcoin: no trade at your size (trend 56%, was 0%)"
+        small = {**b, "share": 4 / 9}                                      # $4 of $9: below one 0.0001 BTC step ($6)
+        assert A.btc_message(0.0, small, 9.0)[0] == "Bitcoin: no trade at your size (trend 44%, was 0%)"
+        title, body = A.btc_message(0.0, {**b, "share": 5 / 9}, 9.0)       # most rules long: the smallest order
+        assert title == "Bitcoin: BUY up to 56% (was 0%)" and "hold 0.0001 BTC in total (about $6.00)" in body
         title, body = A.btc_message(1.0, {**b, "share": 4 / 9}, 9.0)       # a SELL below one step: sell it all
         assert title == "Bitcoin: SELL down to 44% (was 100%)" and "hold none (sell any you have)" in body
         info = {"time": "10:30", "price": 600.0, "upper": 598.0, "lower": 590.0, "average": 595.0, "sigma": 0.005}

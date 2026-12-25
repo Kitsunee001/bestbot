@@ -313,3 +313,28 @@ def test_a_phone_that_was_off_for_two_days_reaches_the_current_coin_target(tmp_p
     f.etag = None
     f.step()
     assert len(broker.opened) == 1 and broker.opened[0]["epic"] == "BTCUSD"
+
+
+@pytest.mark.parametrize("share,opened", [(1 / 9, 0), (4 / 9, 0), (5 / 9, 1), (1.0, 1)])
+@pytest.mark.parametrize("coin,epic,price,step,spread", [("ETH-USD", "ETHUSD", 1560.0, 0.001, 1.75), ("XRP-USD", "XRPUSD", 0.8107, 1.0, 0.00407),
+                                                         ("bitcoin", "BTCUSD", 49181.0, 0.0001, 50.0)])
+def test_every_coin_can_trade_on_the_real_small_account(tmp_path, coin, epic, price, step, spread, share, opened):
+    """25 Dec 2026: $5.46, crypto at 5:1, prices, spreads and smallest orders as on the account (XRP's spread is 50.2 bp here:
+    the old 50 bp limit refused it). The hosted size goes through the phone and its limits."""
+    from bestbot_core import altcoins, live
+
+    class Small(Account):
+        def accounts(self):
+            return [{"preferred": True, "currency": "USD", "balance": {"balance": 5.46, "profitLoss": 0.0, "available": 5.46}}]
+
+        def preferences(self):
+            return {"leverages": {"CRYPTOCURRENCIES": {"current": 5}, "INDICES": {"current": 50}}}
+
+        def market(self, e):
+            m = super().market(e)
+            return {**m, "dealingRules": {"minDealSize": {"value": step}, "minSizeIncrement": {"value": step}},
+                    "snapshot": {**m["snapshot"], "bid": price - spread / 2, "offer": price + spread / 2}}
+    usd = altcoins.order_money({"bitcoin": 9.0}.get(coin, 1.5), share, step * price)
+    f, broker, _ = follower(tmp_path, [intent(coin, share, usd=usd, max_spread_bp=live.SPREAD_DEFAULTS[coin])], Small())
+    f.step()
+    assert [(o["epic"], o["size"]) for o in broker.opened] == [(epic, step)] * opened
