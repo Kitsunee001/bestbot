@@ -8,7 +8,7 @@ The output holds account results, so --out refuses a folder inside this (public)
 WHO OPENED IT, in this order; what the files can't settle is called uncertain, never guessed:
   bestbot      the deal is in BestBot's own order log
   after alert  US Tech 100, same direction, within 25 minutes of an alert, larger than BestBot's order: by hand
-  uncertain    origin unknown: BestBot's size after an alert but not in a log, or opened within a second of another market (a program did it)
+  uncertain    origin unknown: BestBot's size after an alert but not in a log, or opened within a second of another market (one tool probably sent both)
   manual       no BestBot signal asked for it, so placed by hand or by another program
 Trades of the real and the demo server are never in one table, and no backtest or simulated trade is ever read here.
 """
@@ -103,7 +103,7 @@ def trades(account: dict, log: list[dict] = (), alerts: list[dict] = ()) -> list
         elif alert:
             who, why = "uncertain", "BestBot's size after its alert, but no order log to confirm it"
         elif twin:
-            who, why = "uncertain", "opened within a second of another market, so by a program; not a BestBot signal"
+            who, why = "uncertain", "opened within a second of another market, so one tool probably sent both; no BestBot signal"
         else:
             who, why = "manual", "no BestBot signal at that time"
         bar = (account.get("minutes") or {}).get(f"{o['epic']} {o['t']:%Y-%m-%dT%H:%M}")
