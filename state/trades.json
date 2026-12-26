@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-25T00:26:22+00:00",
+ "updated": "2026-12-26T00:26:18+00:00",
  "config": {
   "schema": 1,
   "revision": 46,
@@ -39,42 +39,6 @@
   "fingerprint": "2d458b8c9141"
  },
  "intents": [
-  {
-   "id": "bitcoin 2026-12-22T17:06:34+00:00 +0.000000",
-   "market": "bitcoin",
-   "target": 0.0,
-   "usd": 9.0,
-   "due": "2026-12-22T17:06:34+00:00",
-   "utc": "2026-12-22T17:06:34+00:00",
-   "reason": "target 0% after the 2026-12-21 close",
-   "stop_frac": null,
-   "profit_frac": null,
-   "max_spread_bp": 50
-  },
-  {
-   "id": "bitcoin 2026-12-22T17:36:07+00:00 +0.000000",
-   "market": "bitcoin",
-   "target": 0.0,
-   "usd": 9.0,
-   "due": "2026-12-22T17:36:07+00:00",
-   "utc": "2026-12-22T17:36:07+00:00",
-   "reason": "target 0% after the 2026-12-21 close",
-   "stop_frac": null,
-   "profit_frac": null,
-   "max_spread_bp": 50
-  },
-  {
-   "id": "us100 2026-12-22T17:30:00+00:00 -1.000000",
-   "market": "us100",
-   "target": -1.0,
-   "usd": 40.0,
-   "due": "2026-12-22T17:30:00+00:00",
-   "utc": "2026-12-22T17:36:09+00:00",
-   "reason": "12:30 New York check: SHORT with a stop-loss and a 1:3 take-profit",
-   "stop_frac": 0.009111437502769961,
-   "profit_frac": 0.027334312508309883,
-   "max_spread_bp": 3
-  },
   {
    "id": "bitcoin 2026-12-22T18:05:37+00:00 +0.000000",
    "market": "bitcoin",
@@ -763,6 +727,45 @@
    "stop_frac": null,
    "profit_frac": null,
    "max_spread_bp": 50.0,
+   "config": "2d458b8c9141"
+  },
+  {
+   "id": "bitcoin 2026-12-26T00:00:00+00:00 +0.111111",
+   "market": "bitcoin",
+   "target": 0.1111111111111111,
+   "usd": 9.0,
+   "due": "2026-12-26T00:00:00+00:00",
+   "utc": "2026-12-26T00:26:17+00:00",
+   "reason": "target 11% after the 2026-12-25 close",
+   "stop_frac": null,
+   "profit_frac": null,
+   "max_spread_bp": 50,
+   "config": "2d458b8c9141"
+  },
+  {
+   "id": "ETH-USD 2026-12-26T00:00:00+00:00 +0.111111",
+   "market": "ETH-USD",
+   "target": 0.1111111111111111,
+   "usd": 1.5,
+   "due": "2026-12-26T00:00:00+00:00",
+   "utc": "2026-12-26T00:26:17+00:00",
+   "reason": "target 11% after the 2026-12-25 close",
+   "stop_frac": null,
+   "profit_frac": null,
+   "max_spread_bp": 50.0,
+   "config": "2d458b8c9141"
+  },
+  {
+   "id": "XRP-USD 2026-12-26T00:00:00+00:00 +0.111111",
+   "market": "XRP-USD",
+   "target": 0.1111111111111111,
+   "usd": 1.5,
+   "due": "2026-12-26T00:00:00+00:00",
+   "utc": "2026-12-26T00:26:18+00:00",
+   "reason": "target 11% after the 2026-12-25 close",
+   "stop_frac": null,
+   "profit_frac": null,
+   "max_spread_bp": 75.0,
    "config": "2d458b8c9141"
   }
  ]
