@@ -9,7 +9,7 @@
  "us_entry_bar": null,
  "us_entry_sigma": null,
  "us_last_bar": null,
- "archive_day": "2026-12-26",
+ "archive_day": "2026-12-27",
  "us_model_pnl": 0.0,
  "us_halted": false,
  "alt_ETH-USD_share": 0.1111111111111111,
@@ -17,7 +17,7 @@
  "alt_XRP-USD_share": 0.0,
  "alt_XRP-USD_checked": "2026-12-27",
  "health_warned": [],
- "summary_day": "2026-12-26",
+ "summary_day": "2026-12-27",
  "events_sent": {
   "holiday 2026-12-25": "too small"
  },
