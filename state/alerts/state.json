@@ -32,7 +32,8 @@
  "health_warned": [],
  "summary_day": "2026-12-27",
  "events_sent": {
-  "holiday 2026-12-25": "too small"
+  "holiday 2026-12-25": "too small",
+  "monthend 2026-12-31": "none"
  },
  "dq_warned": {
   "Bitcoin": "2026-12-14",
