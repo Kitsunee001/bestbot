@@ -54,7 +54,8 @@ RULES = {"fomc": {"name": "Fed day", "legs": ("US500", "US100"), "worst": 0.0172
 LAG = -0.02                                         # month-end: the index trails IEF by more than 2% month to date
 LABEL = {"US500": "US 500", "US100": "US Tech 100", "US2000": "US Russell 2000", "US30": "US Wall Street 30 (Dow)"}
 WARN_DAYS = 60
-FOOT = "Unvalidated strategy; you place the trade yourself (BestBot sends no orders for it)."
+FOOT = ("BestBot sends no orders for this one: you place the trade yourself. "
+        "Reminder, not an error: this strategy isn't proven to make money.")
 
 
 def enabled(cfg_path: Path = ROOT / "config" / "bot.json") -> bool:

@@ -27,7 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FORWARD = ROOT / "data" / "raw" / "forward"
 COINS = {"ETH-USD": {"name": "Ether", "lot": 0.001, "worst_day": 0.43, "spread_bp": 10.5},
          "XRP-USD": {"name": "XRP", "lot": 1.0, "worst_day": 0.55, "spread_bp": 41.4}}
-FOOT = "Unvalidated strategy; the BestBot phone app places this trade (the PC only alerts)."
+FOOT = ("The BestBot phone app places its trades by itself while it is running. "
+        "Reminder, not an error: this strategy isn't proven to make money.")
 
 
 def coin_prices(coin: str, refresh: bool = True) -> tuple[pd.DataFrame, str]:
@@ -80,6 +81,11 @@ def order_money(usd: float, share: float, step: float) -> float:
     return 1.2 * step / share if lift else usd
 
 
+def too_small(usd: float, share: float, step: float) -> bool:
+    """The last target was too small to buy, so there is nothing to sell. 0.8: the price may have risen since a purchase."""
+    return share * order_money(usd, share, step) < 0.8 * step
+
+
 def size_note(coin: str, usd_target: float, price: float) -> str:
     c = COINS[coin]
     if usd_target <= 0:
@@ -98,7 +104,8 @@ def size_note(coin: str, usd_target: float, price: float) -> str:
 def coin_message(coin: str, prev: float | None, t: dict, usd: float) -> tuple[str, str]:
     name = COINS[coin]["name"]
     now = f"{t['share']:.0%} of your {name} money (${t['share'] * usd:,.2f} of ${usd:,.2f})"
-    money = order_money(usd, t["share"], COINS[coin]["lot"] * t["close"])
+    step = COINS[coin]["lot"] * t["close"]
+    money = order_money(usd, t["share"], step)
     note = size_note(coin, t["share"] * money, t["close"]) if t["share"] > 0 else ""
     if prev is None:
         title = f"{name}: target {t['share']:.0%} of your {name} money"
@@ -108,10 +115,12 @@ def coin_message(coin: str, prev: float | None, t: dict, usd: float) -> tuple[st
         title = f"{name}: no trade at your size (trend {t['share']:.0%}, was {prev:.0%})"
     elif t["share"] > prev:
         title = f"{name}: BUY up to {t['share']:.0%} (was {prev:.0%})"
+    elif too_small(usd, prev, step):
+        title = f"{name}: nothing to sell at your size (trend {t['share']:.0%}, was {prev:.0%})"
     else:
         title = f"{name}: SELL down to {t['share']:.0%} (was {prev:.0%})"
     body = (f"Target: {now}. {len(t['long'])} of 9 trend rules are long after the {t['date']} close "
-            f"({name} ${t['close']:,.4g}). At 1:1, no leverage. {note} {FOOT}").replace("  ", " ")
+            f"({name} ${t['close']:,.4g}). The size uses no leverage; keep your account's leverage setting as it is. {note} {FOOT}").replace("  ", " ")
     return title, body
 
 

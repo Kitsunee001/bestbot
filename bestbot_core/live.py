@@ -110,7 +110,8 @@ def settings(profile: str | None = None, account: float | None = None) -> dict:
 
 
 def leverage_text(usd: float, lev: float) -> str:
-    return "At 1:1, no leverage." if lev <= 1 else f"At {lev:g}:1 leverage (margin about ${usd / lev:,.2f})."
+    return ("The size uses no leverage; keep your account's leverage setting as it is." if lev <= 1 else
+            f"At {lev:g}:1 leverage (margin about ${usd / lev:,.2f}).")
 
 
 def btc_lot_note(usd_target: float, price: float) -> str:
@@ -188,11 +189,13 @@ def btc_risk_note(usd_target: float, price: float, max_spread_bp: float, cfg: di
 
 def patch_alerts(A, s: dict) -> None:
     """Profile stop, leverage-aware texts with minimum-step sizes; the signal code itself is untouched."""
-    from bestbot_core.altcoins import order_money
+    from bestbot_core.altcoins import order_money, too_small
     btc_message, us100_message = _orig(A, "btc_message"), _orig(A, "us100_message")
 
     def btc_msg(prev, b, usd):
         title, body = btc_message(prev, b, usd)
+        if title.startswith("Bitcoin: SELL") and too_small(usd, prev, LOT_BTC * b["close"]):
+            title = f"Bitcoin: nothing to sell at your size (trend {b['share']:.0%}, was {prev:.0%})"
         body = body.replace("At 1:1, no leverage.", leverage_text(usd * b["share"], s["lev_btc"]))
         usd = order_money(usd, b["share"], LOT_BTC * b["close"])
         note = btc_lot_note(usd * b["share"], b["close"])
