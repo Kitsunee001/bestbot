@@ -203,3 +203,15 @@ def test_alerts_give_the_stop_in_index_points():
         assert "stop-loss about" not in A.us100_message(0, 1, info, 18.0, 1.0)[1]      # below one lot: skip, no stop
     finally:
         A.btc_message, A.us100_message, A.us100_stop_setting = orig
+
+
+def test_an_alert_never_reads_like_a_refused_trade_or_a_sale_of_nothing():
+    """28 December 2026: "Ether: SELL down to 0% (was 11%)" with no ether held, ending in "Unvalidated strategy"."""
+    from bestbot_core import altcoins, events
+    from bot import alerts as A
+    t = {"share": 0.0, "close": 1578.0, "date": "2026-12-27", "long": []}
+    title, body = altcoins.coin_message("ETH-USD", 1 / 9, t, 1.5)
+    assert title.startswith("Ether: nothing to sell at your size") and "leverage setting as it is" in body
+    assert altcoins.coin_message("ETH-USD", 5 / 9, t, 1.5)[0].startswith("Ether: SELL")            # one smallest order was held
+    for foot in (A.FOOT, altcoins.FOOT, events.FOOT):
+        assert "nvalidated" not in foot and "not an error" in foot

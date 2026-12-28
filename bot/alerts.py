@@ -65,7 +65,9 @@ FEED = None                          # a feed prepared before the check (bestbot
 SYMBOL = "QQQ"                       # P0's Nasdaq 100 instrument; the target maps to Capital.com's US Tech 100
 LATE = pd.Timedelta(minutes=5)       # a check this late (catching up after a restart) is not alerted on its own
 POLL = 20                            # seconds between loop passes
-FOOT = "Unvalidated strategy; you place the trade yourself."
+# not "Unvalidated strategy": the user read it as a refused trade (2026-12-28)
+REMINDER = "Reminder, not an error: this strategy isn't proven to make money."
+FOOT = f"The BestBot phone app places its trades by itself while it is running. {REMINDER}"
 
 
 # =============================================================================== strategy 1: bitcoin
