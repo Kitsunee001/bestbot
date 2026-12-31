@@ -34,7 +34,8 @@
  "events_sent": {
   "holiday 2026-12-25": "too small",
   "monthend 2026-12-31": "none",
-  "holiday 2027-01-01": "too small"
+  "holiday 2027-01-01": "too small",
+  "tom 2026-12-31": "too small"
  },
  "dq_warned": {
   "Bitcoin": "2026-12-14",
