@@ -385,3 +385,4 @@
 {"run_id": "52982904283", "start": "2026-12-31T14:36:07+00:00", "end": "2026-12-31T14:36:09+00:00", "us_checks_today": 0, "us_day": "2026-12-31", "btc_checked": "2026-12-31", "alerts": ["btc", "alt", "alt"], "halt": false, "error": null}
 {"run_id": "52985970150", "start": "2026-12-31T14:57:20+00:00", "end": "2026-12-31T15:00:05+00:00", "us_checks_today": 1, "us_day": "2026-12-31", "btc_checked": "2026-12-31", "alerts": [], "halt": false, "error": null}
 {"run_id": "52987301191", "start": "2026-12-31T15:06:05+00:00", "end": "2026-12-31T15:06:08+00:00", "us_checks_today": 1, "us_day": "2026-12-31", "btc_checked": "2026-12-31", "alerts": ["btc", "alt", "alt"], "halt": false, "error": null}
+{"run_id": "52990481820", "start": "2026-12-31T15:27:40+00:00", "end": "2026-12-31T15:30:05+00:00", "us_checks_today": 2, "us_day": "2026-12-31", "btc_checked": "2026-12-31", "alerts": ["us100"], "halt": false, "error": null}

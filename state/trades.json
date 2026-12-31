@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-31T00:25:49+00:00",
+ "updated": "2026-12-31T15:30:05+00:00",
  "config": {
   "schema": 1,
   "revision": 46,
@@ -39,18 +39,6 @@
   "fingerprint": "2d458b8c9141"
  },
  "intents": [
-  {
-   "id": "bitcoin 2026-12-23T13:06:32+00:00 +0.000000",
-   "market": "bitcoin",
-   "target": 0.0,
-   "usd": 9.0,
-   "due": "2026-12-23T13:06:32+00:00",
-   "utc": "2026-12-23T13:06:32+00:00",
-   "reason": "target 0% after the 2026-12-22 close",
-   "stop_frac": null,
-   "profit_frac": null,
-   "max_spread_bp": 50
-  },
   {
    "id": "bitcoin 2026-12-23T13:35:57+00:00 +0.000000",
    "market": "bitcoin",
@@ -783,6 +771,25 @@
    "profit_frac": null,
    "max_spread_bp": 75.0,
    "config": "2d458b8c9141"
+  },
+  {
+   "id": "us100 2026-12-31T15:30:00+00:00 -1.000000",
+   "market": "us100",
+   "target": -1.0,
+   "usd": 40.0,
+   "due": "2026-12-31T15:30:00+00:00",
+   "utc": "2026-12-31T15:30:05+00:00",
+   "reason": "10:30 New York check: SHORT with a stop-loss and a 1:3 take-profit",
+   "stop_frac": 0.00537979282145742,
+   "profit_frac": 0.01613937846437226,
+   "max_spread_bp": 3,
+   "config": "2d458b8c9141",
+   "close_by": "2026-12-31T20:50:00+00:00",
+   "data_utc": "2026-12-31T15:30:04.191+00:00",
+   "leverage": 5,
+   "signal_price": 664.0399780273438,
+   "signal_symbol": "QQQ",
+   "index_per_share": 41.14986
   }
  ]
 }
