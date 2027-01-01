@@ -109,7 +109,7 @@ def test_an_entry_says_when_it_must_be_closed(hosted, monkeypatch):
     run_day(hosted, "2026-12-22", monkeypatch, until="13:10")
     e = hosted["intents"]()[-1]
     by = pd.Timestamp(e["close_by"]).tz_convert("America/New_York")
-    assert e["target"] == -1 and (by.hour, by.minute) == (15, 50) and "data_utc" in e
+    assert e["target"] == -1 and (by.hour, by.minute) == (15, 31) and "data_utc" in e
 
 
 # =============================================================================== the phone

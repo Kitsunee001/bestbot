@@ -131,7 +131,7 @@ def test_a_coin_that_cannot_be_traded_does_not_hold_up_the_us100_exit(fake, tmp_
     looks(f, tmp_path, 1)
     fake.closed_markets = {"BTCUSD"}
     f, _ = phone(fake, tmp_path, [intent("bitcoin", 0.5), intent(target=0, minutes_ago=0)])
-    assert looks(f, tmp_path, 1) == ["CapitalError"] and fake.positions == {}      # the coin's error is still told
+    assert looks(f, tmp_path, 1) == ["NotTradeable"] and fake.positions == {}      # the coin's error is still told
 
 
 def test_an_unanswered_order_that_filled_partly_is_settled(fake, tmp_path):

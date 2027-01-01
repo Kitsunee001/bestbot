@@ -104,10 +104,12 @@ public class MainActivity extends Activity {
 
         LinearLayout ph = card(col);
         ph.addView(text("Keep it running", 17, TEXT, true));
+        Button results = button("Results", BLUE);
         Button battery = button("Let BestBot run in the background", FIELD);
         Button notif = button("Allow notifications", FIELD);
         Button test = button("Send a test notification", FIELD);
         Button share = button("Share the order log", FIELD);
+        st.addView(results);
         ph.addView(battery);
         ph.addView(notif);
         ph.addView(test);
@@ -143,8 +145,24 @@ public class MainActivity extends Activity {
             new Bridge(this, BotService.generation).alert("BestBot test", "Notifications work. Trades will appear like this.");
         });
         share.setOnClickListener(v -> shareOrderLog());
+        results.setOnClickListener(v -> showResults());
         BotService.channels(this);
         askNotifications();
+    }
+
+    /** The page phone/dashboard.py draws from the order log: fills, slippage, costs and missed signals. It stays here. */
+    private void showResults() {
+        try {
+            byte[] page = java.nio.file.Files.readAllBytes(new java.io.File(getFilesDir(), "results.html").toPath());
+            android.webkit.WebView web = new android.webkit.WebView(this);
+            web.loadDataWithBaseURL(null, new String(page, java.nio.charset.StandardCharsets.UTF_8), "text/html", "utf-8", null);
+            android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+            d.setContentView(web);                   // the phone's Back closes it
+            d.setOnDismissListener(x -> web.destroy());
+            d.show();
+        } catch (java.io.IOException e) {
+            Toast.makeText(this, "No results yet: switch automatic trading on and wait a minute.", Toast.LENGTH_LONG).show();
+        }
     }
 
     /** The phone's order log (orders.jsonl, written by bot/capital_com.py) through Android's share sheet, so it can be
