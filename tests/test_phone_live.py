@@ -3,6 +3,7 @@ are told, and the results page shows recorded fills only."""
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 import requests
@@ -217,3 +218,9 @@ def test_an_order_that_never_left_the_phone_is_simply_sent_on_the_next_look(tmp_
     api.http.request = lambda *a, **k: (_ for _ in ()).throw(requests.ConnectionError("Connection aborted"))
     with pytest.raises(requests.ConnectionError):                        # cut while waiting for the answer: unknown
         api.open_position("US100", "BUY", 0.001)
+
+
+def test_the_build_files_quotes_are_closed():
+    """1 January 2027: a lost quote in the version name passed every test and only failed the app's build."""
+    text = (Path(__file__).resolve().parents[1] / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
+    assert [n for n, line in enumerate(text.splitlines(), 1) if line.count('"') % 2] == []
