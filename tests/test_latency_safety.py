@@ -161,7 +161,7 @@ def test_a_coin_order_that_never_arrived_is_sent_once_it_is_certain(tmp_path):
         f.step()
     flag = tmp_path / "home" / "capital" / "UNCONFIRMED"
     st = json.loads(flag.read_text())
-    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()}))
+    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=26)).isoformat()}))
     f.step()
     f.step()
     assert len(broker.opened) == 1 and len(f.done) == 1
@@ -197,7 +197,7 @@ def test_a_lost_answer_is_settled_by_reading_the_account(tmp_path, booked):
     assert flag.exists() and len(broker.opened) == 1
     assert "UNCONFIRMED" in f.ex._check()                           # still blocked: too early to tell
     st = json.loads(flag.read_text())
-    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()}))
+    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=2 if booked else 26)).isoformat()}))
     assert f.ex._check() is None and not flag.exists()
     assert ("was placed" if booked else "was not placed") in sent[-1][1]
     f.step()

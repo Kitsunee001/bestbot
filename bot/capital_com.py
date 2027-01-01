@@ -78,6 +78,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import requests
+from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
 
 from bot import shared_config
 from bot.brokers import LIVE_ENV_VALUE, LIVE_ENV_VAR
@@ -107,6 +108,9 @@ ACCOUNT_SHARE = {"daily_loss_stop": 0.25, "max_trade_risk_usd": 0.05, "max_btc_s
 MAX_QUOTE_AGE_S = 120.0         # an older price opens nothing (closing still goes through)
 FRESH_S = 2.0                   # one order doesn't read the account and its positions twice within this time
 SETTLE_UNKNOWN_S = 60.0         # an order without an answer is looked up on the account after this long
+GIVE_UP_S = 25 * 60.0           # an opening one that the account doesn't show counts as never placed only after this
+                                # long: after 60 s it was sent again, and the first could still show up (2027-01-01).
+                                # Longer than a US Tech 100 signal lives, so that one is never sent twice
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
 TRADING_TX = {"TRADE", "SWAP", "TRADE_COMMISSION", "TRADE_COMMISSION_GSL", "FX_COMMISSION", "TRADE_CORRECTION",
               "TRADE_SLIPPAGE_PROTECTION", "CORPORATE_ACTION", "REBATE", "INACTIVITY_FEE", "NEGATIVE_BALANCE_PROTECTION"}
@@ -326,6 +330,13 @@ class CapitalCom:
     def _order(self, method: str, path: str, **kw) -> dict:
         try:
             return self.request(method, path, **kw)
+        except requests.ConnectionError as e:
+            cause = getattr(e.args[0] if e.args else None, "reason", None)
+            if not isinstance(cause, (NewConnectionError, ConnectTimeoutError)):
+                raise                                   # cut later: the order may have arrived
+            no = OrderRefused(f"no connection to Capital.com, so the order never left ({type(cause).__name__})")
+            no.again = True
+            raise no from e
         except LoginRefused as e:
             no = OrderRefused(str(e))                   # the login failed, so the order was never sent
             no.again = True
@@ -687,7 +698,8 @@ class Executor:
             before = set(st["deals"])
         except (OSError, ValueError, KeyError, TypeError):
             return False                                    # an older file or a damaged one: the user checks
-        if (datetime.now(timezone.utc) - sent).total_seconds() < SETTLE_UNKNOWN_S:
+        age = (datetime.now(timezone.utc) - sent).total_seconds()
+        if age < SETTLE_UNKNOWN_S:
             return False
         _, deals = self.holdings(epic)
         if st["action"] == "CLOSE":
@@ -697,6 +709,8 @@ class Executor:
             if any(d[1] != st["direction"] or d[2] > st["size"] + 1e-9 for d in new) or len(new) > 1:   # smaller: a part
                 return False                                # something else was opened too: the user checks
             placed = bool(new)
+            if not placed and age < GIVE_UP_S:
+                return False
             if placed:
                 self.on_settled(epic, new[0][0])
             if placed and st.get("stop_pts"):
@@ -1103,8 +1117,9 @@ class Executor:
             print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until the account shows what happened "
                   f"(BestBot looks after {SETTLE_UNKNOWN_S:.0f} s), or you delete {flag}.")
             self.alert("BestBot: order outcome unknown", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
-                       "Every order is blocked until BestBot has read from your account what happened. Check your "
-                       "positions on Capital.com too.")
+                       f"{'Nothing new is opened' if kind == 'OPEN' else 'Every order is blocked'} until your account shows "
+                       f"what happened{f', for {GIVE_UP_S / 60:.0f} minutes at most' if kind == 'OPEN' else ''}. Check "
+                       "your positions on Capital.com too.")
             return None
         if alone:
             flag.unlink(missing_ok=True)

@@ -1,7 +1,8 @@
 """App 1.14 (2027-01-01): a new order is seen within seconds, an outage doesn't hold up an exit, missed and double trades
 are told, and the results page shows recorded fills only."""
 import json
-from datetime import timedelta
+import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import requests
@@ -165,3 +166,54 @@ def test_the_page_never_mixes_demo_and_real_and_escapes_text():
     html = D.page(both)
     live, demo = html.split("<h2>")[1:]
     assert "+0.10 $" in live and "12 s" in live and "&lt;b&gt;take-profit" in live and "no closed trade yet" in demo
+
+
+class Late(Account):
+    """The order is booked, its answer is lost, and the account shows it only once `shown` is set."""
+    shown = False
+
+    def open_position(self, epic, direction, size, **k):
+        super().open_position(epic, direction, size, **k)
+        self.booked = (epic, "D1", direction, size)
+        raise TimeoutError("read timed out")
+
+
+def later(f, seconds):
+    flag = f.home / "capital" / "UNCONFIRMED"
+    st = json.loads(flag.read_text())
+    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()}))
+    return flag
+
+
+def test_an_opening_order_without_an_answer_is_not_sent_again_while_it_may_still_show(tmp_path):
+    f, broker, sent = phone(tmp_path, [intent("bitcoin", 1)], broker=Late())
+    for age in (70, 600, 1400):                                          # it was sent again after 60 s (2027-01-01)
+        with pytest.raises(F.StillOpen):
+            f.step()
+        flag = later(f, age)
+    assert len(broker.opened) == 1
+    broker.held = [broker.booked]                                        # the account shows it at last
+    f.step()
+    assert len(broker.opened) == 1 and not flag.exists() and "was placed" in " ".join(b for _, b in sent)
+    assert D.still_open(D.read(f.ex.order_log), "broker-demo")["D1"]["epic"] == "BTCUSD"      # and it is BestBot's
+
+
+def test_an_opening_order_that_never_arrived_stops_blocking_after_25_minutes(tmp_path):
+    f, broker, sent = phone(tmp_path, [intent("bitcoin", 1)], broker=Late())
+    with pytest.raises(F.StillOpen):
+        f.step()
+    flag = later(f, CC.GIVE_UP_S + 1)
+    assert not f.ex.unsettled() and not flag.exists() and "was not placed" in sent[-1][1]
+
+
+def test_an_order_that_never_left_the_phone_is_simply_sent_on_the_next_look(tmp_path):
+    """No network: nothing is unknown, so nothing is blocked for 25 minutes."""
+    api = CC.CapitalCom("demo", env={})
+    api._tokens, api._last = {"CST": "a"}, time.time()
+    api.base = "http://127.0.0.1:1"                                      # nobody listens there
+    with pytest.raises(CC.OrderRefused) as e:
+        api.open_position("US100", "BUY", 0.001)
+    assert e.value.again
+    api.http.request = lambda *a, **k: (_ for _ in ()).throw(requests.ConnectionError("Connection aborted"))
+    with pytest.raises(requests.ConnectionError):                        # cut while waiting for the answer: unknown
+        api.open_position("US100", "BUY", 0.001)
