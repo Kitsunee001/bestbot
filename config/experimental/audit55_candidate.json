@@ -67,7 +67,7 @@
   "US Tech 100 brackets, flat 16:00": {
    "enabled": false,
    "verdict": "PAPER ONLY",
-   "why": "better on 2005-10 and on two other indices, level in 2024-26, not proven (p 0.14)"
+   "why": "better on 2005-10 and on two other indices, but worse on the PC's licensed data (Sharpe 1.36 against 1.46)"
   },
   "Q5 first hour's range break": {
    "enabled": false,
