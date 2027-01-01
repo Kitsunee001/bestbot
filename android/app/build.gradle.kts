@@ -21,9 +21,9 @@ android {
         applicationId = "com.bestbot.phone"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
+        versionCode = 17
         // the commit it was built from, so the app's own log proves which code runs
-        versionName = "1.14 (" + providers.exec { commandLine("git", "describe", "--always", "--dirty", "--abbrev=7", "--exclude=*") }
+        versionName = "1.16 ( + providers.exec { commandLine("git", "describe", "--always", "--dirty", "--abbrev=7", "--exclude=*") }
             .standardOutput.asText.get().trim() + ")"
         ndk { abiFilters += listOf("arm64-v8a") }     // phones; x86_64 (emulators) doubled the APK past 30 MB
     }
