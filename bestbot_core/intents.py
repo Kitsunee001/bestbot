@@ -108,8 +108,9 @@ def install(A, s: dict) -> None:
         frac = stop_k * info["sigma"]
         day = pd.Timestamp.now(tz=NY).date()
         due = pd.Timestamp(f"{day} {info['time']}").tz_localize(NY)
-        # the phone closes its own trade at this time if no close order reached it (2026-12-23); after the normal close
-        by = pd.Timestamp(f"{day} {'15:50' if s.get('us100_exit_time') == '15:30' else '15:57'}").tz_localize(NY)
+        # the phone closes its own trade at this time if no close order reached it (2026-12-23), a minute after the normal
+        # close (2027-01-01; it was 20 minutes, so an outage here held the trade that much longer than the strategy does)
+        by = pd.Timestamp(f"{day} {'15:31' if s.get('us100_exit_time') == '15:30' else '15:57'}").tz_localize(NY)
         record("us100", new, usd, f"{info['time']} New York check: {A.WORD[new]} with a stop-loss and a "
                f"1:{target_r:g} take-profit", due, frac, target_r * frac, spread.get("us100"),
                close_by=by.tz_convert("UTC").isoformat(), data_utc=info.get("data_utc"), leverage=s.get("lev_us"),

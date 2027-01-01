@@ -9,8 +9,8 @@ automatically" notification shows it is on).
   would place to `state/trades.json` (`bestbot_core/intents.py`).
 - **Your PC** (BestBot.exe, option 2, with `"auto_trade": true`) computes the same decisions itself. It trades first,
   about a minute after each check.
-- **The phone** reads `state/trades.json` every 6 to 40 seconds (6 in the first minute after a check, since 1.7) in the minutes when a US Tech 100 order can appear, and every
-  5 minutes otherwise (GitHub allows 60 requests an hour). Before an entry or a bitcoin
+- **The phone** reads `state/trades.json` every 2 to 40 seconds (2 from 5 to 30 seconds after a check, since 1.14) in the minutes when a US Tech 100 order can appear, and every
+  5 minutes otherwise. Since 1.14 it finds the newest commit as git does, so GitHub's 60 requests an hour only count when that fails. Before an entry or a bitcoin
   order, it asks Capital.com whether that market was traded since the signal: by your PC, by you, or by a stop-loss or
   take-profit. If it was, the phone does nothing, so nothing is placed twice. If your PC is off, the phone places the
   order: about half a minute after the check since 1.6 (expected, not measured yet), or 6-8 minutes when the on-time
@@ -24,10 +24,17 @@ automatically" notification shows it is on).
   says why: too old (with the error that kept it from trading in time, if any), already traded since the signal, or
   refused by a limit. A bitcoin decision is told once, not each time the hosted bot publishes it again.
 
+- **Results (1.14):** the **Results** button shows each fill, its slippage, spread, delay and result, and the signals that
+  weren't traded. The page is made on the phone from its own record and is never sent anywhere.
+- **Missed and double trades (1.14):** a US Tech 100 signal that came while the app wasn't looking is told when it looks
+  again. Every 4 minutes it reads your positions: a trade ended by its stop-loss or take-profit is recorded with its
+  price, and a market open twice is told once. It closes only its own second order, never one of yours.
+
 - **What it does when something breaks (1.6 and later):**
   - An order without an answer blocks new orders until the phone has read from your account whether it was placed. It is
     never sent twice.
-  - A US Tech 100 trade the phone opened is closed at 15:50 New York even if GitHub is down. Your own positions stay.
+  - A US Tech 100 trade the phone opened is closed at 15:31 New York even if GitHub is down (15:50 before 2027-01-01).
+    Your own positions stay. Its stop-loss and take-profit rest at Capital.com and need neither GitHub nor the phone.
   - A close order that didn't close the position is tried again.
   - Nothing is opened on a price more than 2 minutes old, or before the portfolio halt was read. Exits don't wait.
   - The age of a signal is measured with GitHub's clock, not the phone's.

@@ -441,7 +441,7 @@ def test_the_log_proves_the_app_kept_looking_or_shows_its_silence_and_problems(t
             return False
         return True
     f.step = step
-    monkeypatch.setattr(F, "interval", lambda now: 0)
+    monkeypatch.setattr(F, "interval", lambda now, direct: 0)
     f.run(stopped)
     (r,) = rows(f, "LOOKS")
     assert (r["looks"], r["failed"], r["longest_gap_s"], r["app"]) == (5, 2, 1800, "1.13 (abc1234)")

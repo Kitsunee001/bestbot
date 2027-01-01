@@ -105,6 +105,7 @@ BALANCE_GAP = 0.2               # an account this much smaller than BestBot plan
 ACCOUNT_SHARE = {"daily_loss_stop": 0.25, "max_trade_risk_usd": 0.05, "max_btc_stress_loss_usd": 0.5}   # the most of the
                                 # account each limit may be (2026-12-25, your decision: "risk less" on a small account)
 MAX_QUOTE_AGE_S = 120.0         # an older price opens nothing (closing still goes through)
+FRESH_S = 2.0                   # one order doesn't read the account and its positions twice within this time
 SETTLE_UNKNOWN_S = 60.0         # an order without an answer is looked up on the account after this long
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
 TRADING_TX = {"TRADE", "SWAP", "TRADE_COMMISSION", "TRADE_COMMISSION_GSL", "FX_COMMISSION", "TRADE_CORRECTION",
@@ -121,6 +122,10 @@ class LoginRefused(CapitalError):
     pass
 
 
+class NotTradeable(CapitalError):
+    """The market is closed: an order would only be rejected."""
+
+
 class OrderRefused(CapitalError):
     """Capital.com answered the order itself with an error: it never became an order, so nothing is unknown.
     `again`: a refused login or too many requests, so the same order can be sent on the next look."""
@@ -129,6 +134,13 @@ class OrderRefused(CapitalError):
 
 class LiveNotAuthorized(RuntimeError):
     pass
+
+
+def swap_in(f: Path, data: dict) -> None:
+    """Write then swap: an app killed here never leaves half a record, which would block every later order."""
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(f)
 
 
 def opened_deal(c: dict) -> str | None:
@@ -218,7 +230,7 @@ class CapitalCom:
         self._env = env
         self.http = session or requests.Session()
         self._tokens: dict | None = None
-        self._last = 0.0
+        self._last = self._begun = 0.0
         self.server_time: datetime | None = None     # the Date of Capital.com's last answer: quotes are aged against it
 
     def __repr__(self):                 # never show tokens or credentials
@@ -233,13 +245,14 @@ class CapitalCom:
         return vals
 
     def _wait(self):
-        gap = time.time() - self._last
+        gap = time.time() - self._begun
         if gap < self.MIN_GAP:
             time.sleep(self.MIN_GAP - gap)
 
     def login(self):
         key, ident, pwd = self._creds()
         self._wait()
+        self._begun = time.time()
         r = self.http.post(self.base + "/api/v1/session", headers={"X-CAP-API-KEY": key, "Content-Type": "application/json"},
                            json={"identifier": ident, "password": pwd, "encryptedPassword": False}, timeout=20)
         self._last = time.time()
@@ -257,6 +270,7 @@ class CapitalCom:
         if self._tokens is None or time.time() - self._last > self.IDLE:
             self.login()
         self._wait()
+        self._begun = time.time()                     # the limit counts requests, so the gap runs from start to start
         headers = {**self._tokens, "Content-Type": "application/json"}
         r = self.http.request(method, self.base + path, headers=headers, timeout=20, **kw)
         self._last = time.time()
@@ -499,6 +513,8 @@ class Executor:
         self.on_settled = lambda epic, deal_id: None    # told the deal an unanswered opening order turned out to be
         self._recent: dict = {}                     # this device's last opening fill on each market (recheck_doubles)
         self._deals: dict = {}                      # the last look at each market's deals, for an unanswered order
+        self._book: tuple = (-math.inf, [])         # (when, the open positions): see FRESH_S
+        self._account_at = -math.inf
 
     # -- guards
     def killed(self) -> bool:
@@ -512,6 +528,7 @@ class Executor:
         bal = acc.get("balance", {})
         eq = float(bal.get("balance", 0.0)) + float(bal.get("profitLoss", 0.0))
         self.account = {"equity": eq, "available": bal.get("available"), "currency": acc.get("currency")}
+        self._account_at = time.monotonic()
         return eq
 
     def limit(self, key: str) -> float:
@@ -535,7 +552,7 @@ class Executor:
         least = float((rules.get("minDealSize") or {}).get("value") or 0.0)
         return math.copysign(max(round_size(abs(units) * part, rules), least), units)
 
-    def daily_result(self, now: datetime | None = None) -> dict:
+    def daily_result(self, now: datetime | None = None, eq: float | None = None) -> dict:
         """Today's result since 00:00 UTC in the account's currency, and whether the daily loss stop is reached.
 
         It is the equity change since the bot's first look today, saved in state/capital/day.json so restarts keep it.
@@ -544,7 +561,7 @@ class Executor:
         counted."""
         now = now or datetime.now(timezone.utc)
         today = now.date().isoformat()
-        eq = self.equity()
+        eq = self.equity() if eq is None else eq
         f = self.state_dir / "day.json"
         try:
             st = json.loads(f.read_text())
@@ -586,7 +603,8 @@ class Executor:
     def holdings(self, epic: str):
         """(net units, [(dealId, direction, size)]) for one market, read from the account."""
         deals, net = [], 0.0
-        for p in self.api.positions():
+        self._book = (time.monotonic(), self.api.positions())
+        for p in self._book[1]:
             if (p.get("market") or {}).get("epic") != epic:
                 continue
             pos = p.get("position") or {}
@@ -644,7 +662,9 @@ class Executor:
         anything (2026-12-23)."""
         try:
             return json.loads((self.state_dir / "UNCONFIRMED").read_text())["action"] == "OPEN"
-        except (OSError, ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError):
+            return True                                     # a damaged record, which nobody can delete on a phone
+        except OSError:
             return False
 
     def _check(self, closing: bool = False) -> str | None:
@@ -685,7 +705,9 @@ class Executor:
                     self.alert("Capital.com: check your new position", f"{epic}: Capital.com shows NO stop-loss on the "
                                f"position whose confirmation was lost. Set it about {st['stop_pts']:g} points away.")
         what = f"{st['action']} {st['direction']} {st['size']:g} {epic}"
-        self._log({"epic": epic, "action": "RECONCILE", "order": what, "placed": placed, "order_utc": st["utc"]})
+        self._log({"epic": epic, "action": "RECONCILE", "order": what, "placed": placed, "order_utc": st["utc"],
+                   **({"position_id": new[0][0], "strategy": st.get("strategy"), "direction": st["direction"],
+                       "size": new[0][2]} if placed and st["action"] == "OPEN" else {})})
         flag.unlink(missing_ok=True)
         self.alert("BestBot: the unanswered order is settled", f"{what} {'was placed' if placed else 'was not placed'}, "
                    "according to your open positions. BestBot trades again.")
@@ -699,7 +721,12 @@ class Executor:
         blocked = self._check(closing=True)
         if blocked:
             raise CapitalError(f"{epic}: can't close because {blocked}")
-        rules, mid = self.rules(epic)
+        try:
+            rules, mid = self.rules(epic)
+        except (NotTradeable, LoginRefused):
+            raise
+        except Exception:                                   # noqa: BLE001 (only for the record: closing needs no price)
+            rules, mid = {}, None
         got = self._send(name, epic, "CLOSE", deal[1], deal[2], deal_id, float(rules.get("_lotSize") or 1.0), mid,
                          time.time(), reason)
         if got is None:
@@ -886,7 +913,7 @@ class Executor:
                 raise CapitalError(f"{why}: nothing is opened on it.")      # the phone looks again
             print(f"  {name}: no new position: {why}. Exits still go through.")
         if any(adds_risk(s) for s in steps):
-            day = self.daily_result()
+            day = self.daily_result(eq=self.account["equity"] if time.monotonic() - self._account_at < FRESH_S else None)
             if day["hit"]:
                 print(f"  {name}: no new position: the daily loss limit is reached (today {day['pnl']:+,.2f}, limit "
                       f"-{day['limit']:,.2f}), so nothing adds risk until 00:00 UTC. Exits still go through.")
@@ -1047,7 +1074,8 @@ class Executor:
         # look simply sees whether that deal is still there and closes it again (2026-12-25: it left a file nothing read)
         alone = not (kind == "CLOSE" and flag.exists())
         if alone:
-            flag.write_text(json.dumps(order))          # before sending: the app can be killed while it waits
+            swap_in(flag, order)                        # before sending: the app can be killed while it waits
+        self._book, self._account_at = (-math.inf, []), -math.inf       # after an order both are read anew
         sent, t0 = time.time(), time.perf_counter()
         try:
             c = (self.api.close_position(deal_id) if kind == "CLOSE"
@@ -1071,7 +1099,7 @@ class Executor:
                 self.alert("BestBot: close not confirmed", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
                            "BestBot looks again and closes it if it is still open. Check it on Capital.com too.")
                 return None
-            flag.write_text(json.dumps({**order, "error": f"{type(e).__name__}: {e}"}))
+            swap_in(flag, {**order, "error": f"{type(e).__name__}: {e}"})
             print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until the account shows what happened "
                   f"(BestBot looks after {SETTLE_UNKNOWN_S:.0f} s), or you delete {flag}.")
             self.alert("BestBot: order outcome unknown", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
@@ -1150,7 +1178,7 @@ class Executor:
     def _other_usd(self, epic: str) -> float:
         """Value of the positions held in other markets, each at its own price."""
         tot = 0.0
-        for p in self.api.positions():
+        for p in self._book[1] if time.monotonic() - self._book[0] < FRESH_S else self.api.positions():
             m, pos = p.get("market") or {}, p.get("position") or {}
             if not m.get("epic") or m.get("epic") == epic:
                 continue
@@ -1170,7 +1198,7 @@ class Executor:
         rules["_decimals"] = snap.get("decimalPlacesFactor")          # price decimals (used to round stop distances)
         bid, offer = snap.get("bid"), snap.get("offer")
         if bid is None or offer is None or snap.get("marketStatus") != "TRADEABLE":
-            raise CapitalError(f"{epic} is not tradeable right now.")
+            raise NotTradeable(f"{epic} is not tradeable right now.")
         rules["_bid"], rules["_offer"] = float(bid), float(offer)       # the spread counts in the worst-case loss
         rules["_quote_age_s"] = quote_age(snap, getattr(self.api, "server_time", None))
         return rules, (float(bid) + float(offer)) / 2
