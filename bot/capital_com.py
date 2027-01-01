@@ -221,6 +221,23 @@ def quote_age(snap: dict, server: datetime | None) -> float | None:
 
 
 # =============================================================================== API client
+class FreshSession(requests.Session):
+    """Never sends on a connection that was quiet for a while. Mobile networks and routers forget those without a word, and
+    the next request then waits for its whole timeout: the phone's log of 2026-12-29 has 20 s lost that way on the first
+    request after 35 minutes. A new connection costs two or three round trips."""
+
+    QUIET_S = 20.0
+    _used = 0.0
+
+    def request(self, *a, **k):
+        if time.time() - self._used > self.QUIET_S:     # not monotonic: that clock stops while an Android phone sleeps
+            self.close()                                # only its connections; the next request opens new ones
+        try:
+            return super().request(*a, **k)
+        finally:
+            self._used = time.time()
+
+
 class CapitalCom:
     """Thin REST client. Credentials are read from the environment at login and kept only in memory."""
 
@@ -232,7 +249,7 @@ class CapitalCom:
             raise ValueError("env_name must be 'demo' or 'live'")
         self.env_name, self.base = env_name, URLS[env_name]
         self._env = env
-        self.http = session or requests.Session()
+        self.http = session or FreshSession()
         self._tokens: dict | None = None
         self._last = self._begun = 0.0
         self.server_time: datetime | None = None     # the Date of Capital.com's last answer: quotes are aged against it

@@ -98,7 +98,7 @@ class Follower:
             self.sent += 1
             notify(title, text)
         self.notify = tell
-        self.http = http or requests.Session()
+        self.http = http or CC.FreshSession()
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         cfg = {**CC.DEFAULTS, **LIMITS, "mode": "live" if live else "demo", "epics": dict(EPICS), "auto_trade": True}
         self.api = api or CC.CapitalCom(CC.environment(cfg, live, {LIVE_ENV_VAR: LIVE_ENV_VALUE} if live else {}),
@@ -339,8 +339,11 @@ class Follower:
 
     def watch(self) -> None:
         """Every WATCH_S: BestBot's own trades against the account. One that ended there (its stop-loss, its take-profit,
-        or you) gets a row with its price, and a market that is open twice is told to you, once."""
-        if self.watched and time.monotonic() - self.watched < WATCH_S:
+        or you) gets a row with its price, and a market that is open twice is told to you, once.
+        Also at each half hour, seconds before a US Tech 100 order can appear: its login and connection are then ready."""
+        now = self.now()
+        ready = now.second < READY_S and interval(now) == FAST[0]
+        if self.watched and not ready and time.monotonic() - self.watched < WATCH_S:
             return
         self.watched = time.monotonic()
         book = {p["position"]["dealId"]: (p.get("market") or {}).get("epic") for p in self.api.positions()}

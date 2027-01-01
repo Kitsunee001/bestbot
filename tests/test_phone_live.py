@@ -1,8 +1,10 @@
 """App 1.14 (2027-01-01): a new order is seen within seconds, an outage doesn't hold up an exit, missed and double trades
 are told, and the results page shows recorded fills only."""
 import json
+import threading
 import time
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -224,3 +226,53 @@ def test_the_build_files_quotes_are_closed():
     """1 January 2027: a lost quote in the version name passed every test and only failed the app's build."""
     text = (Path(__file__).resolve().parents[1] / "android" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     assert [n for n, line in enumerate(text.splitlines(), 1) if line.count('"') % 2] == []
+
+
+def test_a_connection_the_network_forgot_is_never_used(monkeypatch):
+    """29 December 2026, on the phone: the first request to Capital.com after 35 quiet minutes hung for 20 seconds."""
+    class Forgets(BaseHTTPRequestHandler):
+        protocol_version, seen = "HTTP/1.1", []
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            last, self.last = getattr(self, "last", None), time.time()
+            self.seen.append(last is None)                              # a new connection?
+            if last and time.time() - last > 0.3:
+                time.sleep(1.5)                                         # no answer and no goodbye
+                self.close_connection = True
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Forgets)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    monkeypatch.setattr(CC.FreshSession, "QUIET_S", 0.2)
+    try:
+        plain, fresh = requests.Session(), CC.FreshSession()
+        plain.get(url, timeout=1), fresh.get(url, timeout=1)
+        time.sleep(0.4)
+        with pytest.raises(requests.ReadTimeout):
+            plain.get(url, timeout=1)
+        Forgets.seen.clear()
+        assert fresh.get(url, timeout=1).ok and fresh.get(url, timeout=1).ok
+        assert Forgets.seen == [True, False]                            # one new connection, then used again
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert isinstance(CC.CapitalCom("demo", env={}).http, CC.FreshSession)
+
+
+def test_the_account_is_read_just_before_a_us_tech_100_order_can_appear(tmp_path):
+    f, broker, _ = phone(tmp_path, [])
+    f.step()                                                            # NOW: after the half hour, read a moment ago
+    asked, real = [], broker.positions
+    broker.positions = lambda: asked.append(f.now()) or real()
+    for m, s in ((29, 50), (30, 1), (30, 7), (45, 1)):
+        f.clock = lambda m=m, s=s: NOW.replace(minute=m, second=s)
+        f.skew = timedelta(0)
+        f.watch()
+    assert [(t.minute, t.second) for t in asked] == [(30, 1)]

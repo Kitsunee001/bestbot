@@ -24,6 +24,8 @@ automatically" notification shows it is on).
   says why: too old (with the error that kept it from trading in time, if any), already traded since the signal, or
   refused by a limit. A bitcoin decision is told once, not each time the hosted bot publishes it again.
 
+- **Quiet connections (1.17):** a connection unused for 20 seconds is replaced instead of trusted, and the account is read
+  at each half hour of the US session, so login and connection are ready when an order appears.
 - **Results (1.14):** the **Results** button shows each fill, its slippage, spread, delay and result, and the signals that
   weren't traded. The page is made on the phone from its own record and is never sent anywhere.
 - **Missed and double trades (1.14):** a US Tech 100 signal that came while the app wasn't looking is told when it looks
