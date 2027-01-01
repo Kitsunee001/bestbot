@@ -1,0 +1,93 @@
+{
+ "frozen": "2027-01-01",
+ "review": [
+  "2027-06-07",
+  "2027-12-15"
+ ],
+ "mode": "offline only - never read by BestBot's signals, alerts, orders or paper tests",
+ "source": "audit 55, plan written before the tests",
+ "settings": {
+  "schema": 1,
+  "profile": "balanced",
+  "btc_leverage": 1,
+  "btc_weight": 0.45,
+  "alt_coins": {
+   "ETH-USD": 0.075,
+   "XRP-USD": 0.075
+  },
+  "us100_gap_filter": true,
+  "account_usd": 20,
+  "max_spread_bp": {
+   "us100": 3,
+   "bitcoin": 50
+  },
+  "us100_exits": "bracket",
+  "us100_target_r": 3,
+  "us100_exit_time": "15:30",
+  "slow_us": 0,
+  "epics": {
+   "bitcoin": "BTCUSD",
+   "us100": "US100",
+   "ETH-USD": "ETHUSD",
+   "XRP-USD": "XRPUSD"
+  },
+  "limits": {
+   "max_order_usd": 35,
+   "max_total_usd": 65,
+   "daily_loss_stop": 5,
+   "max_trade_risk_usd": 0.5,
+   "max_btc_stress_loss_usd": 10,
+   "rebalance_min_usd": 5,
+   "stop_slippage_bp": 5,
+   "fx_fee_pct": 0,
+   "btc_stress_drop_pct": 39
+  }
+ },
+ "strategies": {
+  "bitcoin trend, 1:1 size": {
+   "enabled": true,
+   "share": 0.45,
+   "verdict": "KEEP"
+  },
+  "ether trend with the pause": {
+   "enabled": true,
+   "share": 0.075,
+   "verdict": "KEEP"
+  },
+  "XRP trend with the pause": {
+   "enabled": true,
+   "share": 0.075,
+   "verdict": "KEEP"
+  },
+  "US Tech 100 brackets, gap filter, flat 15:30": {
+   "enabled": true,
+   "share": 0.4,
+   "verdict": "KEEP"
+  },
+  "US Tech 100 brackets, flat 16:00": {
+   "enabled": false,
+   "verdict": "PAPER ONLY",
+   "why": "better on 2005-10 and on two other indices, but worse on the PC's licensed data (Sharpe 1.36 against 1.46)"
+  },
+  "Q5 first hour's range break": {
+   "enabled": false,
+   "verdict": "REMOVE",
+   "why": "no profit left at double costs; lowers the mix's Sharpe ratio and deepens its fall"
+  },
+  "Q7 opening gap continuation": {
+   "enabled": false,
+   "verdict": "REMOVE",
+   "why": "-20% in 2005-20 and -14.5% in Aug 2024 to Aug 2026 at 1:1"
+  },
+  "opening range, 30 minutes": {
+   "enabled": false,
+   "verdict": "REMOVE",
+   "why": "+1% in 15 years with a 45% fall; -31% since Nov 2010"
+  },
+  "bitcoin trend, 2:1 size": {
+   "enabled": false,
+   "verdict": "REMOVE",
+   "why": "same Sharpe ratio alone, a 66% fall instead of 40%, and a lower Sharpe ratio in the mix"
+  }
+ }
+}
