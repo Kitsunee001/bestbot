@@ -164,6 +164,7 @@ def test_rebuild_keeps_the_exe_settings(tmp_path):
     spec.loader.exec_module(build)
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "capital.json").write_text('{"mode": "live"}')
+    (tmp_path / "config" / "bot.json").write_text("{}")     # shared: an old copy put back would block every new position
     got = build.read_settings(tmp_path)
     assert got == {"config/capital.json": b'{"mode": "live"}'}
 

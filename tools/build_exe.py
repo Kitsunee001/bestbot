@@ -40,7 +40,7 @@ def keep_saved_sessions(src: Path, dst: Path) -> list:
     return [f.stem for f in new]
 
 
-SETTINGS = ["config/capital.json", "config/bot.json"]      # the exe's own settings survive a rebuild
+SETTINGS = ["config/capital.json"]      # survives a rebuild; bot.json is shared, and an old copy blocks new positions
 
 
 def read_settings(app: Path) -> dict:
@@ -84,7 +84,7 @@ def main():
     for d in DOCS:
         if (ROOT / d).exists():
             shutil.copy2(ROOT / d, APP / d)
-    for rel, data in settings.items():                    # put back your own settings (mode, market codes, profile)
+    for rel, data in settings.items():                    # put back your own settings (demo or live, automatic orders)
         (APP / rel).write_bytes(data)
     if settings:
         print(f"Kept your settings: {', '.join(settings)}")
