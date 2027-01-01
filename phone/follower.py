@@ -106,7 +106,7 @@ class Follower:
         CC.PORTFOLIO_HALT = self.home / "portfolio_halt.json"
         self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=tell,
                               state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=tell)
-        self.ex.on_settled = self.own_deal
+        self.ex.on_settled, self.ex.on_gone = self.own_deal, self.never_again
         self.done_file = self.home / "done.json"
         self.done = self.saved(self.done_file, [])
         self.known_file = self.home / "known.json"     # each market's last signal this app handled
@@ -312,6 +312,10 @@ class Follower:
         cash = float(self.ex.account.get("available") or 0.0) - float(it.get("reserve_usd") or 0.0)
         return max(min(units, self.ex.holdings(epic)[0] + cash / price), 0.0)
 
+    def never_again(self, signal_id: str) -> None:
+        self.done = (self.done + [signal_id])[-200:]
+        self.save(self.done_file, self.done)
+
     def own_deal(self, epic: str, deal_id: str) -> None:
         t = self.saved(self.open_file, None)
         if t and epic == EPICS["us100"] and deal_id not in t["deals"]:
@@ -346,6 +350,7 @@ class Follower:
         if self.watched and not ready and time.monotonic() - self.watched < WATCH_S:
             return
         self.watched = time.monotonic()
+        self.ex.find_lost()
         book = {p["position"]["dealId"]: (p.get("market") or {}).get("epic") for p in self.api.positions()}
         own = dashboard.still_open(dashboard.read(self.ex.order_log), f"broker-{self.api.env_name}")
         self.ex.context = {}

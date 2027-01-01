@@ -131,23 +131,29 @@ def test_the_phone_closes_its_own_trade_when_no_close_order_comes(tmp_path):
     assert broker.closed == ["D1"]                                  # its own deal, once; yours stays
 
 
+def ours():
+    """What Capital.com shows of the entry of intent(): created now, with its own stop-loss and take-profit distances."""
+    return {"createdDateUTC": datetime.now(timezone.utc).isoformat()[:23], "level": 25001.0, "stopLevel": 24876.0,
+            "profitLevel": 25376.0}
+
+
 def test_a_trade_whose_answer_was_lost_is_closed_at_the_end_of_the_day_too(tmp_path):
     class Lost(Account):
         def open_position(self, *a, **k):
             super().open_position(*a, **k)
-            self.held = [("US100", "D1", "BUY", 0.001)]
+            self.held = [("US100", "D1", "BUY", 0.001, ours())]
             raise TimeoutError("read timed out")
     f, broker, _ = follower(tmp_path, [intent(close_by=(NOW + timedelta(hours=5)).isoformat())], broker=Lost())
     f.step()
     flag = tmp_path / "home" / "capital" / "UNCONFIRMED"
     st = json.loads(flag.read_text())
-    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()}))
+    flag.write_text(json.dumps({**st, "server_utc": st["utc"], "utc": (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()}))
     f.clock = lambda: NOW + timedelta(hours=5, minutes=1)
     f.step()
     assert broker.closed == ["D1"] and len(broker.opened) == 1 and not (tmp_path / "home" / "open_trade.json").exists()
 
 
-def test_a_coin_order_that_never_arrived_is_sent_once_it_is_certain(tmp_path):
+def test_a_coin_order_without_an_answer_is_never_sent_again_for_that_signal(tmp_path):
     class Lost(Account):
         lost = 0
 
@@ -161,10 +167,14 @@ def test_a_coin_order_that_never_arrived_is_sent_once_it_is_certain(tmp_path):
         f.step()
     flag = tmp_path / "home" / "capital" / "UNCONFIRMED"
     st = json.loads(flag.read_text())
-    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=26)).isoformat()}))
+    flag.write_text(json.dumps({**st, "server_utc": st["utc"], "utc": (datetime.now(timezone.utc) - timedelta(minutes=26)).isoformat()}))
     f.step()
     f.step()
-    assert len(broker.opened) == 1 and len(f.done) == 1
+    assert broker.opened == [] and len(f.done) == 1                   # 26 minutes prove nothing (2027-01-02)
+    f.http.intents = [intent("bitcoin", 5 / 9, minutes_ago=0)]
+    f.http.get = lambda *a, _g=f.http.get, **k: _g(*a, **{**k, "headers": {}})      # not a 304
+    f.step()
+    assert len(broker.opened) == 1                                  # the next signal is a new decision
 
 
 def test_an_exit_that_did_not_close_is_tried_again(tmp_path):
@@ -189,7 +199,7 @@ def test_a_lost_answer_is_settled_by_reading_the_account(tmp_path, booked):
         def open_position(self, *a, **k):
             super().open_position(*a, **k)
             if booked:
-                self.held = [("US100", "D1", "BUY", 0.001)]
+                self.held = [("US100", "D1", "BUY", 0.001, ours())]
             raise TimeoutError("read timed out")
     f, broker, sent = follower(tmp_path, [intent()], broker=Lost())
     f.step()
@@ -197,24 +207,40 @@ def test_a_lost_answer_is_settled_by_reading_the_account(tmp_path, booked):
     assert flag.exists() and len(broker.opened) == 1
     assert "UNCONFIRMED" in f.ex._check()                           # still blocked: too early to tell
     st = json.loads(flag.read_text())
-    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=2 if booked else 26)).isoformat()}))
+    flag.write_text(json.dumps({**st, "server_utc": st["utc"], "utc": (datetime.now(timezone.utc) - timedelta(minutes=2 if booked else 26)).isoformat()}))
     assert f.ex._check() is None and not flag.exists()
-    assert ("was placed" if booked else "was not placed") in sent[-1][1]
+    assert ("was placed" if booked else "can't be found") in sent[-1][1]
     f.step()
     assert len(broker.opened) == 1                                  # the entry is never sent a second time
 
 
-def test_an_ambiguous_lost_answer_stays_blocked(tmp_path):
-    f, broker, _ = follower(tmp_path, [])
+def test_an_order_that_cannot_be_identified_blocks_for_25_minutes_and_is_not_taken_for_yours(tmp_path):
+    f, broker, sent = follower(tmp_path, [])
     flag = tmp_path / "home" / "capital" / "UNCONFIRMED"
     flag.parent.mkdir(parents=True)
-    old = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    flag.write_text(json.dumps({"utc": old, "epic": "US100", "action": "OPEN", "direction": "BUY", "size": 0.001,
-                                "deals": []}))
-    broker.held = [("US100", "X", "SELL", 0.003)]                   # new, but not what was sent
+    st = {"epic": "US100", "action": "OPEN", "direction": "BUY", "size": 0.001, "deals": [], "stop_pts": 125.0, "tp_pts": 375.0}
+    now, settled = datetime.now(timezone.utc), []
+    f.ex.on_settled = lambda epic, deal: settled.append(deal)
+    at = lambda s, **k: {**ours(), "createdDateUTC": (now + timedelta(seconds=s)).isoformat()[:23], **k}
+    for way, size, more in (("SELL", 0.001, at(1)), ("BUY", 0.003, at(1)), ("BUY", 0.001, {}), ("BUY", 0.001, at(300)),
+                            ("BUY", 0.001, at(5, stopLevel=None)), ("BUY", 0.001, at(5, stopLevel=24800.0))):      # yours
+        broker.held = [("US100", "X", way, size, more)]
+        flag.write_text(json.dumps({**st, "server_utc": now.isoformat(), "utc": (now - timedelta(minutes=20)).isoformat()}))
+        assert "UNCONFIRMED" in f.ex._check() and settled == []
+        flag.write_text(json.dumps({**st, "server_utc": now.isoformat(), "utc": (now - timedelta(minutes=26)).isoformat()}))
+        assert f.ex._check() is None and settled == [] and "can't be found" in sent[-1][1]
+    broker.held = [("US100", "X", "BUY", 0.001, at(5))]
+    f.ex.find_lost()                                                # it shows up late: recorded, once
+    f.ex.find_lost()
+    assert settled == ["X"] and "after all" in sent[-1][0]
+    flag.write_text(json.dumps({"utc": now.isoformat(), "epic": "US100", "action": "OPEN"}))     # a file of an older version
     assert "UNCONFIRMED" in f.ex._check()
-    flag.write_text(json.dumps({"utc": old, "epic": "US100", "action": "OPEN"}))        # a file of an older version
-    assert "UNCONFIRMED" in f.ex._check()
+
+
+def test_two_opposite_trades_of_one_size_are_both_closed_by_an_exit(tmp_path):
+    f, broker, _ = follower(tmp_path, [intent(target=0)], broker=Account(held=[("US100", "A", "BUY", 0.001), ("US100", "B", "SELL", 0.001)]))
+    f.step()                                                        # 0 together: they stayed open, with an error each look
+    assert sorted(broker.closed) == ["A", "B"] and len(f.done) == 1
 
 
 def test_the_app_killed_in_the_middle_of_an_order_leaves_the_flag(tmp_path):
