@@ -185,7 +185,8 @@ def btc_episodes(df: pd.DataFrame, cost: float | None = None) -> tuple[list[dict
 
 def coin_inputs(coin: str, refresh: bool = False) -> pd.DataFrame:
     """An alt coin's daily bars with version B's share, in btc_inputs' format. The share is the one the live alerts
-    use (the same 9 rules on the same Yahoo bars; checked equal on every day of history on 2026-12-09)."""
+    use (the same 9 rules on the same Yahoo bars; checked equal on every day of history on 2026-12-09), with the pause
+    from the day it went live (altcoins.LINK_FROM)."""
     from bestbot_core import altcoins
     from bestbot_core import engines as EN
     from bot import crypto_trend_paper as CT
@@ -194,6 +195,10 @@ def coin_inputs(coin: str, refresh: bool = False) -> pd.DataFrame:
     pos = CT.versions(x)[3]
     idx = pd.DatetimeIndex(x["dates"])
     df = pd.DataFrame({"O": x["O"], "H": x["H"], "L": x["L"], "C": x["C"], "share": pos.to_numpy()}, index=idx)
+    results = altcoins.rule_results()
+    for day in idx[idx >= altcoins.LINK_FROM]:
+        if (altcoins.link(str(day.date()), results) or 0.0) > altcoins.LINK_LIMIT:
+            df.loc[day, "share"] = 0.0
     df["rf"] = EN.rf_annual(idx).to_numpy()
     return df
 

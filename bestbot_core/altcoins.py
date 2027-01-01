@@ -5,6 +5,10 @@ close is the share of the coin's money to hold, at 1:1 (no leverage, so no overn
 tested it on ether and XRP: Sharpe 1.00 and 0.70 over their histories; iteration 31's BESTBOT+ backtest holds them at
 7.5% of the account each.
 
+THE PAUSE (2027-01-01, the user's decision; iteration 53): while bitcoin's rule and ether's rule have moved together over
+the last 180 days (correlation above 0.70), ether and XRP stay in cash. In the backtest it took the coins' Sharpe from
+0.69 to 0.79 since 2023; small and not proven.
+
 ALERTS: once a UTC day, right after the bitcoin check (after 00:10 UTC), each coin's target is checked. A change, or
 the first target, goes to your phone; "no change" stays on the console. Each alert gives the size in Capital.com's
 minimum steps (ETH 0.001, XRP 1) and the loss a repeat of the coin's worst day would cause (ether -43% on 12 March
@@ -27,6 +31,10 @@ ROOT = Path(__file__).resolve().parents[1]
 FORWARD = ROOT / "data" / "raw" / "forward"
 COINS = {"ETH-USD": {"name": "Ether", "lot": 0.001, "worst_day": 0.43, "spread_bp": 10.5},
          "XRP-USD": {"name": "XRP", "lot": 1.0, "worst_day": 0.55, "spread_bp": 41.4}}
+LINK_DAYS, LINK_LIMIT = 180, 0.70
+LINK_FROM = "2026-12-31"                                # the first daily close the live pause decides on
+LINK_COST = {"BTC-USD": 5.3e-4, "ETH-USD": 5.8e-4}      # half the spread, paid on each change, as tested
+LINK_FEE = 0.000616438                                  # a night
 FOOT = ("The BestBot phone app places its trades by itself while it is running. "
         "Reminder, not an error: this strategy isn't proven to make money.")
 
@@ -70,6 +78,34 @@ def coin_target(coin: str, refresh: bool = True) -> dict:
         (longs if p[-1] > 0 else shorts if p[-1] < 0 else []).append(name)
     return {"date": str(df.index[-1].date()), "share": float(np.mean(votes)), "close": float(df["close"].iloc[-1]),
             "long": longs, "short": shorts, "data": note}
+
+
+def rule_result(close: pd.Series, share: pd.Series, cost: float) -> pd.Series:
+    """The coin rule's result each day, after its costs: the share held since yesterday's close times today's change."""
+    held = share.shift(1).fillna(0.0)
+    return held * close.pct_change().fillna(0.0) - cost * held.diff().abs().fillna(0.0) - LINK_FEE * held
+
+
+def rule_results() -> pd.DataFrame:
+    """Bitcoin's and ether's rule results on the saved prices, for the days both have."""
+    from bot import crypto_trend_paper as CT
+    out = {}
+    for coin, df in (("BTC-USD", CT.prices("BTC-USD", CT.fetch_forward("BTC-USD", refresh=False)[0])),
+                     ("ETH-USD", coin_prices("ETH-USD", refresh=False)[0])):
+        x = CT.instrument(df[["open", "high", "low", "close", "volume"]].fillna(0.0), coin)
+        out[coin] = rule_result(pd.Series(x["C"], index=x["dates"]), CT.versions(x)[3], LINK_COST[coin])
+    return pd.DataFrame(out).dropna()
+
+
+def link(day: str, results: pd.DataFrame | None = None) -> float | None:
+    """How closely the two rules moved together over the LINK_DAYS days to `day` (1 = as one). 0 when one of them did
+    nothing all that time; None when the prices of that day are missing."""
+    r = rule_results() if results is None else results
+    r = r[:day]
+    if len(r) < LINK_DAYS or str(r.index[-1].date()) != str(day):
+        return None
+    a, b = r.iloc[-LINK_DAYS:].to_numpy().T
+    return float(np.corrcoef(a, b)[0, 1]) if np.ptp(a) > 0 and np.ptp(b) > 0 else 0.0
 
 
 def order_money(usd: float, share: float, step: float) -> float:
@@ -120,11 +156,11 @@ def coin_message(coin: str, prev: float | None, t: dict, usd: float) -> tuple[st
     else:
         title = f"{name}: SELL down to {t['share']:.0%} (was {prev:.0%})"
     body = (f"Target: {now}. {len(t['long'])} of 9 trend rules are long after the {t['date']} close "
-            f"({name} ${t['close']:,.4g}). The size uses no leverage; keep your account's leverage setting as it is. {note} {FOOT}").replace("  ", " ")
+            f"({name} ${t['close']:,.4g}).{t.get('paused', '')} The size uses no leverage; keep your account's leverage setting as it is. {note} {FOOT}").replace("  ", " ")
     return title, body
 
 
-def make_pass(s: dict, target_fn=coin_target, A=None):
+def make_pass(s: dict, target_fn=coin_target, A=None, link_fn=link):
     """alt_pass(st, out, now_utc, force, ex) for the coins in s["alt_usd"] ({coin: dollars at 1:1})."""
 
     def alt_pass(st: dict, out, now_utc: pd.Timestamp, force: bool = False, ex=None) -> None:
@@ -144,11 +180,23 @@ def make_pass(s: dict, target_fn=coin_target, A=None):
                 continue
             if t["date"] < want_day and not force:
                 continue                                    # the source hasn't published yesterday's bar yet
+            if (st.get("alt_link") or [None])[0] != t["date"]:
+                try:
+                    now = link_fn(t["date"])
+                except Exception as e:
+                    now = None
+                    print(f"  Ether and XRP pause not computed ({type(e).__name__}: {e})", flush=True)
+                if now is not None:                         # else the last decision stays: a missing price never trades
+                    st["alt_link"] = [t["date"], now]
+            linked = (st.get("alt_link") or [None, 0.0])[1]
+            if linked > LINK_LIMIT:
+                t = {**t, "share": 0.0, "paused": f" Paused: ether and bitcoin move together ({linked:.2f} over "
+                                                  f"{LINK_DAYS} days, limit {LINK_LIMIT:.2f}), so none is held."}
             prev = st.get(f"{key}_share")
             if (st.get(f"{key}_logged") or [None])[0] != t["date"] or st[f"{key}_logged"][1] != t["share"]:
                 from bestbot_core import decisions as D                     # once per bar and target (audit log)
-                D.safely(lambda: D.append(D.bitcoin(t, prev, FORWARD / f"yahoo_{coin}.csv",
-                                                    market=coin)))
+                D.safely(lambda: D.append({**D.bitcoin(t, prev, FORWARD / f"yahoo_{coin}.csv", market=coin),
+                                           "link": st.get("alt_link")}))
                 st[f"{key}_logged"] = [t["date"], t["share"]]
             title, body = coin_message(coin, prev, t, usd)
             changed = prev is not None and abs(prev - t["share"]) > 1e-9
@@ -158,7 +206,7 @@ def make_pass(s: dict, target_fn=coin_target, A=None):
             if A is not None:                               # hosted: published for the phone (bestbot_core/intents.py)
                 A.trade(ex, coin, f"{COINS[coin]['name']} trend", t["share"],
                         order_money(usd, t["share"], COINS[coin]["lot"] * t["close"]),
-                        f"target {t['share']:.0%} after the {t['date']} close")
+                        f"target {t['share']:.0%} after the {t['date']} close{t.get('paused', '')}")
 
     return alt_pass
 

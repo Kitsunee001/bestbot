@@ -138,3 +138,43 @@ def test_coin_targets_go_to_the_order_path_for_the_phone():
     (9.0, 1.0, 4.95, 9.0), (150.0, 5 / 9, 1.56, 150 * 5 / 9)])                           # already above it: unchanged
 def test_a_strong_coin_signal_gets_the_smallest_order(usd, share, step, want):
     assert AC.order_money(usd, share, step) * share == pytest.approx(want)
+
+
+def test_ether_and_xrp_pause_while_they_move_like_bitcoin(monkeypatch):
+    """2027-01-01, the user's decision: above 0.70 nothing is held, at 0.70 as before, and a missing price changes nothing."""
+    monkeypatch.setattr(AC.pd.Timestamp, "now", staticmethod(lambda tz=None: pd.Timestamp("2099-01-02", tz=tz)))
+    orders, link, day = [], {"v": 0.70}, {"d": "2099-01-01"}
+    A = types.SimpleNamespace(trade=lambda ex, key, name, target, usd, reason: orders.append((key, target, usd, reason)))
+    target = lambda coin: {**fake_target({"ETH-USD": 1.0, "XRP-USD": 5 / 9})(coin), "date": day["d"]}
+
+    def link_fn(d):
+        assert d == day["d"]
+        if isinstance(link["v"], Exception):
+            raise link["v"]
+        return link["v"]
+    p, st, out = AC.make_pass({"alt_usd": {"ETH-USD": 1.5, "XRP-USD": 1.5}}, target, A, link_fn), {}, Out()
+
+    def targets(d, value):
+        day["d"], link["v"] = d, value
+        orders.clear()
+        p(st, out, pd.Timestamp(d, tz="UTC") + pd.Timedelta(days=1, minutes=30))
+        return [round(o[1], 3) for o in orders]
+    assert targets("2099-01-01", 0.70) == [1.0, 0.556]
+    assert targets("2099-01-02", 0.7001) == [0.0, 0.0]
+    assert [o[2] for o in orders] == [1.5, 1.5] and "Paused" in orders[0][3]     # the smallest-order rule lifts nothing
+    assert out.sent[-2]["title"].startswith("Ether: SELL down to 0%") and "move together (0.70" in out.sent[-2]["body"]
+    assert targets("2099-01-03", None) == targets("2099-01-04", RuntimeError("offline")) == [0.0, 0.0]
+    assert targets("2099-01-05", 0.2) == [1.0, 0.556] and "Paused" not in out.sent[-1]["body"]
+
+
+def test_the_link_is_the_correlation_of_what_the_two_rules_earned():
+    days = pd.date_range("2026-01-01", periods=200)
+    close, share = pd.Series([100.0, 110.0, 99.0, 99.0], days[:4]), pd.Series([0.0, 1.0, 0.0, 0.0], days[:4])
+    got = AC.rule_result(close, share, 0.001)
+    assert got.tolist() == pytest.approx([0, 0, -0.1 - 0.001 - AC.LINK_FEE, -0.001])      # bought at 110, sold at 99
+    wave = pd.Series(range(200), days).mod(7).astype(float)
+    both = pd.DataFrame({"BTC-USD": wave, "ETH-USD": -2 * wave})
+    last = str(days[-1].date())
+    assert AC.link(last, both) == pytest.approx(-1) and AC.link(last, both.assign(**{"ETH-USD": wave})) == pytest.approx(1)
+    assert AC.link(last, both.assign(**{"ETH-USD": 0.0})) == 0.0                          # ether's rule did nothing
+    assert AC.link("2026-08-01", both) is None and AC.link(str(days[100].date()), both) is None    # no price; too short
