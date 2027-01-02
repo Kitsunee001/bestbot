@@ -176,7 +176,8 @@ def test_it_gives_way_when_cash_is_short(broker, tmp_path):
     follow(broker, tmp_path, 1.0)                                   # $54.67 free less the $40 reserve: $14.67, so 0.02
     assert held(broker) == 0.02
     broker.activity.clear()                                         # the next day
-    assert follow(broker, tmp_path / "b", 0.0) and held(broker) == 0
+    (tmp_path / "done.json").unlink()
+    assert follow(broker, tmp_path, 0.0) and held(broker) == 0
 
 
 def test_a_missed_day_is_not_followed_after_the_close(broker, tmp_path):

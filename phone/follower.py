@@ -106,6 +106,7 @@ class Follower:
         CC.PORTFOLIO_HALT = self.home / "portfolio_halt.json"
         self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=tell,
                               state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=tell)
+        self.ex.own = self.own_deals                   # your own positions are never closed (2027-01-02)
         self.ex.on_settled, self.ex.on_gone = self.own_deal, self.never_again
         self.done_file = self.home / "done.json"
         self.done = self.saved(self.done_file, [])
@@ -245,7 +246,8 @@ class Follower:
         if self.now() - due > MAX_AGE[kind]:
             error = self.errors.pop(it["id"], None)
             return self.skipped(news, name, due, "too old to follow" + (f"; it kept failing: {error}" if error else ""))
-        if kind != "exit" and self.traded_since(epic, due - timedelta(minutes=2)):
+        closes_own = kind == "coin" and not target and self.ex.holdings(epic)[1]     # named deals: nothing can double
+        if kind != "exit" and not closes_own and self.traded_since(epic, due - timedelta(minutes=2)):
             return self.skipped(news, name, due, f"{epic} was already traded since the signal (your PC, you or a stop), "
                                                  "so nothing was done")
         if target and not self.halt_known:
@@ -312,6 +314,13 @@ class Follower:
         cash = float(self.ex.account.get("available") or 0.0) - float(it.get("reserve_usd") or 0.0)
         return max(min(units, self.ex.holdings(epic)[0] + cash / price), 0.0)
 
+    def own_deals(self) -> set:
+        """The deals this app opened on this account, by its order log: a confirmation or a settled order names each. Closed
+        ones do no harm, they aren't held. After a new installation the log is empty: a position from before is yours."""
+        mine = dashboard.opened(dashboard.read(self.ex.order_log))
+        return {d for d, r in mine.items() if dashboard.kind_of(r) == f"broker-{self.api.env_name}"} | set(
+            (self.saved(self.open_file, None) or {}).get("deals", []))
+
     def never_again(self, signal_id: str) -> None:
         if signal_id not in self.done:
             self.done = (self.done + [signal_id])[-200:]
@@ -369,8 +378,8 @@ class Follower:
             if double and here != self.told.get(epic):
                 self.ex._log({"action": "DOUBLE", "epic": epic, "deals": here, "own": mine})
                 self.notify(f"BestBot: {epic} is open {len(here)} times", f"BestBot opened {len(mine)} of these {len(here)} "
-                            f"positions. The others were opened by hand or by another device. BestBot's next close order "
-                            f"for {NAMES[market]} closes all of them.")
+                            f"positions. The others were opened by hand or by another device, and BestBot leaves them "
+                            "alone: close them yourself.")
             self.told[epic] = here if double else None
 
     def how_it_ended(self, deal: str) -> dict:

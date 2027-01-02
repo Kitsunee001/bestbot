@@ -82,10 +82,20 @@ def restore_halt_path(monkeypatch):
     monkeypatch.setattr(CC, "PORTFOLIO_HALT", CC.PORTFOLIO_HALT)        # the follower points it at the phone's folder
 
 
-def follower(tmp_path, intents, broker=None, **gh):
+def owns(home, *deals):
+    """The app's order log says it opened these."""
+    (home / "capital").mkdir(parents=True, exist_ok=True)
+    with open(home / "orders.jsonl", "a") as f:
+        for d in deals:
+            f.write(json.dumps({"action": "OPEN", "dealStatus": "ACCEPTED", "position_id": d, "server": "demo",
+                                "utc": "2026-12-16T10:00:00+00:00"}) + "\n")
+
+
+def follower(tmp_path, intents, broker=None, yours=(), **gh):
     broker = broker or Account()
     broker.acts = []
     sent = []
+    owns(tmp_path / "home", *(h[1] for h in getattr(broker, "held", []) if h[1] not in yours))
     f = F.Follower(tmp_path / "home", {}, live=False, notify=lambda t, b: sent.append((t, b)), http=GitHub(intents, **gh),
                    api=broker, clock=lambda: NOW)
     return f, broker, sent
@@ -401,13 +411,35 @@ def test_the_log_shows_which_app_and_configuration_run(tmp_path):
     assert "balance" in r and "leverages" in r and "signal_id" not in r
 
 
-def test_a_position_closed_by_the_app_is_named_and_stays_yours(tmp_path):
-    from bestbot_core import performance
-    f, _, _ = follower(tmp_path, [intent(target=0)], broker=Account(held=[("US100", "HAND", "BUY", 0.001)]))
+def test_a_position_opened_by_hand_is_never_closed_by_the_app(tmp_path):
+    """2027-01-02. Until then an exit, a zero coin target and a reversal closed every position on the market."""
+    for i, (signal, mine, closed, opened) in enumerate((
+            (intent(target=0), ["BOT"], ["BOT"], 0), (intent(target=0), [], [], 0),
+            (intent("bitcoin", 0), ["BOT"], ["BOT"], 0), (intent("bitcoin", 0), [], [], 0),
+            (intent(target=-1), ["BOT"], ["BOT"], 1))):
+        epic = F.EPICS[signal["market"]]
+        broker = Account(held=[(epic, d, "BUY", 0.001) for d in ["HAND", *mine]])
+        broker.preferences = lambda: {"hedgingMode": True}
+        f, broker, _ = follower(tmp_path / str(i), [signal], broker=broker, yours=["HAND"])
+        broker.acts = [{"epic": epic, "type": "POSITION", "status": "ACCEPTED"}] if signal["market"] == "bitcoin" else []
+        f.step()                                    # you traded bitcoin since the signal: BestBot's own exit goes out all the same
+        assert broker.closed == closed and "HAND" in [h[1] for h in broker.held] and len(broker.opened) == opened, signal
+        assert len(f.done) == 1                     # and no error that comes back at each look
+
+
+@pytest.mark.parametrize("hedging,opened", [(True, 1), (False, 0), (None, 0)])
+def test_it_never_opens_against_your_trade_when_that_would_close_yours(tmp_path, hedging, opened):
+    broker = Account(held=[("US100", "HAND", "BUY", 0.001)])
+    broker.preferences = lambda: {"hedgingMode": hedging}
+    f, broker, sent = follower(tmp_path, [intent(target=-1)], broker=broker, yours=["HAND"])
     f.step()
-    (r,) = rows(f, "CLOSE")
-    assert r["position_id"] == "HAND"
-    assert performance.execution_view(f.home / "orders.jsonl")["US100"]["deals"] == []       # closed, not opened, by BestBot
+    assert len(broker.opened) == opened and broker.closed == [] and (opened or "close yours" in sent[-1][1])
+
+
+def test_your_trade_counts_towards_the_limit_on_the_total(tmp_path):
+    f, broker, _ = follower(tmp_path, [intent()], broker=Account(held=[("US100", "HAND", "BUY", 0.0026)]), yours=["HAND"])
+    f.step()                                        # $65 of US100 is yours already: nothing is left for BestBot's $25
+    assert broker.opened == [] and broker.closed == []
 
 
 def test_signals_replaced_while_the_phone_was_away_are_named(tmp_path):

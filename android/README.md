@@ -32,13 +32,16 @@ automatically" notification shows it is on).
   again. Every 4 minutes it reads your positions: a trade ended by its stop-loss or take-profit is recorded with its
   price, and a market open twice is told once. It closes only its own second order, never one of yours.
 
+- **Only its own trades:** the app closes, counts and reverses only the positions its own order log names. Yours stay open and
+  still count towards the limit on the total. After a new installation that log is empty, so close positions from before
+  yourself. When you hold the opposite US Tech 100 trade, it opens nothing unless Capital.com's hedging mode is on.
 - **What it does when something breaks (1.6 and later):**
   - An order without an answer blocks new orders until the phone has read from your account whether it was placed,
     for 25 minutes at most. An opening order is never sent again for the same signal (1.18; 1.16 and 1.17 sent a coin's
     again after 25 minutes, older ones after 60 seconds). A position is taken for that order only by its reference, or by
     its time, side, size, stop-loss and take-profit together. An order that never left the phone is sent at the next look.
   - A US Tech 100 trade the phone opened is closed at 15:31 New York even if GitHub is down (15:50 before 2027-01-01).
-    Your own positions stay. Its stop-loss and take-profit rest at Capital.com and need neither GitHub nor the phone.
+    Its stop-loss and take-profit rest at Capital.com and need neither GitHub nor the phone.
   - A close order that didn't close the position is tried again.
   - Nothing is opened on a price more than 2 minutes old, or before the portfolio halt was read. Exits don't wait.
   - The age of a signal is measured with GitHub's clock, not the phone's.

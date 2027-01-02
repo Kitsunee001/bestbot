@@ -217,7 +217,7 @@ def test_a_lost_answer_is_settled_by_reading_the_account(tmp_path, booked):
 def test_an_order_that_cannot_be_identified_blocks_for_25_minutes_and_is_not_taken_for_yours(tmp_path):
     f, broker, sent = follower(tmp_path, [])
     flag = tmp_path / "home" / "capital" / "UNCONFIRMED"
-    flag.parent.mkdir(parents=True)
+    flag.parent.mkdir(parents=True, exist_ok=True)
     st = {"epic": "US100", "action": "OPEN", "direction": "BUY", "size": 0.001, "deals": [], "stop_pts": 125.0, "tp_pts": 375.0}
     now, settled = datetime.now(timezone.utc), []
     f.ex.on_settled = lambda epic, deal: settled.append(deal)

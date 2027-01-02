@@ -554,6 +554,8 @@ class Executor:
         self.account: dict = {}                     # the account as last read
         self._leverages: tuple = (None, {})         # (day, the account's leverage settings)
         self.on_settled = lambda epic, deal_id: None    # told the deal an unanswered opening order turned out to be
+        self.own = None                             # the deals it may close and count: a function giving their ids (the phone),
+                                                    # or None for every position on its markets
         self.on_gone = lambda signal_id: None       # told a signal whose unanswered order is settled: never sent again
         self._gone: set = set()                     # those signals
         self._recent: dict = {}                     # this device's last opening fill on each market (recheck_doubles)
@@ -646,17 +648,21 @@ class Executor:
         return self.daily_result()["hit"]
 
     def holdings(self, epic: str):
-        """(net units, [(dealId, direction, size)]) for one market, read from the account."""
-        deals, net = [], 0.0
+        """(net units, [(dealId, direction, size)]) for one market, read from the account: only BestBot's own (self.own)."""
+        deals, net, own = [], 0.0, self.own() if self.own else None
+        self._deals[epic], self._yours = [], []
         self._book = (time.monotonic(), self.api.positions())
         for p in self._book[1]:
             if (p.get("market") or {}).get("epic") != epic:
                 continue
             pos = p.get("position") or {}
             size, d = float(pos.get("size", 0.0)), pos.get("direction")
+            self._deals[epic].append(pos.get("dealId"))
+            if own is not None and pos.get("dealId") not in own:
+                self._yours.append(d)
+                continue
             net += size if d == "BUY" else -size
             deals.append((pos.get("dealId"), d, size))
-        self._deals[epic] = [d[0] for d in deals]
         return net, deals
 
     def _log(self, row: dict):
@@ -901,6 +907,13 @@ class Executor:
                                  f"day (-{drop:g}%) would cost your {name} position about ${total:,.2f} ({lim}).{cut}")
         return 0.0, math.inf, "it has no stop-loss, so its worst case can't be checked against your limit"
 
+    def hedging(self) -> bool:
+        """Capital.com keeps opposite positions side by side. Unknown counts as no."""
+        try:
+            return bool(self.api.preferences().get("hedgingMode"))
+        except Exception:                               # noqa: BLE001
+            return False
+
     def leverages(self) -> dict:
         """The leverage set on the account per kind of market, read once a day."""
         day = datetime.now(timezone.utc).date()
@@ -957,6 +970,7 @@ class Executor:
         opening orders. After each fill: the execution record, and the stop-loss read back from the position."""
         decided = time.time()
         net, deals = self.holdings(epic)
+        yours, before = self._yours, self._deals[epic]
         mid = price
         lot = float(rules.get("_lotSize") or 1.0)
         unit_usd = price * lot
@@ -995,6 +1009,12 @@ class Executor:
                 return []
         elif self.context.get("signal_id") in self._gone:       # settled a moment ago, in the check above
             print(f"  {name}: this signal's order had no answer at first, and it is never sent twice.")
+            steps = [s for s in steps if s[0] == "CLOSE"]
+            if not steps:
+                return []
+        if any(s[0] == "OPEN" and any(d != s[1] for d in yours) for s in steps) and not self.hedging():
+            print(f"  {name}: no new position: you hold the opposite {epic} trade, and without hedging mode on Capital.com "
+                  "this order would close yours.")
             steps = [s for s in steps if s[0] == "CLOSE"]
             if not steps:
                 return []
@@ -1112,7 +1132,7 @@ class Executor:
             print(msg)
             self._report(kind, direction, size, epic, row["state"], f"{msg.strip()}. Reason: {reason}")
             if kind == "OPEN" and accepted:
-                self._recent[epic] = (time.monotonic(), name, row, [d[0] for d in deals])
+                self._recent[epic] = (time.monotonic(), name, row, before)
                 if self._undo_double(epic):
                     break
             if not accepted:
@@ -1286,11 +1306,11 @@ class Executor:
             self._report("CLOSE", row["direction"], row["size"], epic, r2["state"], f"{outcome(r2)}, because {why}.")
 
     def _other_usd(self, epic: str) -> float:
-        """Value of the positions held in other markets, each at its own price."""
-        tot = 0.0
+        """Value of the positions held in other markets, and of yours in this one, each at its own price."""
+        tot, own = 0.0, self.own() if self.own else None
         for p in self._book[1] if time.monotonic() - self._book[0] < FRESH_S else self.api.positions():
             m, pos = p.get("market") or {}, p.get("position") or {}
-            if not m.get("epic") or m.get("epic") == epic:
+            if not m.get("epic") or (m.get("epic") == epic and (own is None or pos.get("dealId") in own)):
                 continue
             mid = (float(m.get("bid") or 0.0) + float(m.get("offer") or 0.0)) / 2
             tot += float(pos.get("size", 0.0)) * mid * float(m.get("lotSize") or 1.0)
