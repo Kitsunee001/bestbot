@@ -276,3 +276,10 @@ def test_the_account_is_read_just_before_a_us_tech_100_order_can_appear(tmp_path
         f.skew = timedelta(0)
         f.watch()
     assert [(t.minute, t.second) for t in asked] == [(30, 1)]
+
+
+def test_a_new_trade_the_account_does_not_show_yet_has_not_ended(tmp_path):
+    f, broker, _ = phone(tmp_path, [intent()])
+    broker.request = lambda *a, **k: {"activities": []}
+    f.step()                                                             # bought, and the list of positions is a moment behind
+    assert broker.opened and broker.held == [] and rows(f, "ENDED") == []

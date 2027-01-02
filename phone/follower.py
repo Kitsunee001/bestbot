@@ -356,8 +356,11 @@ class Follower:
         self.ex.context = {}
         for deal, row in own.items():
             if deal not in book:
+                end, made = self.how_it_ended(deal), dashboard.when(row.get("sent_utc") or row.get("utc"))
+                if end["level"] is None and made and (datetime.now(timezone.utc) - made).total_seconds() < WATCH_S:
+                    continue                            # the account shows a new fill late: it hasn't ended
                 self.ex._log({"action": "ENDED", "strategy": row.get("strategy"), "epic": row.get("epic"),
-                              "position_id": deal, **self.how_it_ended(deal)})
+                              "position_id": deal, **end})
         for market, epic in EPICS.items():
             here = sorted(d for d, e in book.items() if e == epic)
             mine = [d for d in here if d in own]
