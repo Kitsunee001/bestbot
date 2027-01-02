@@ -106,7 +106,7 @@ class Follower:
         CC.PORTFOLIO_HALT = self.home / "portfolio_halt.json"
         self.ex = CC.Executor(self.api, cfg, ask=lambda prompt, timeout: False, notify=tell,
                               state_dir=self.home / "capital", order_log=self.home / "orders.jsonl", alert=tell)
-        self.ex.on_settled = self.own_deal
+        self.ex.on_settled, self.ex.on_gone = self.own_deal, self.never_again
         self.done_file = self.home / "done.json"
         self.done = self.saved(self.done_file, [])
         self.known_file = self.home / "known.json"     # each market's last signal this app handled
@@ -312,6 +312,11 @@ class Follower:
         cash = float(self.ex.account.get("available") or 0.0) - float(it.get("reserve_usd") or 0.0)
         return max(min(units, self.ex.holdings(epic)[0] + cash / price), 0.0)
 
+    def never_again(self, signal_id: str) -> None:
+        if signal_id not in self.done:
+            self.done = (self.done + [signal_id])[-200:]
+            self.save(self.done_file, self.done)
+
     def own_deal(self, epic: str, deal_id: str) -> None:
         t = self.saved(self.open_file, None)
         if t and epic == EPICS["us100"] and deal_id not in t["deals"]:
@@ -346,13 +351,17 @@ class Follower:
         if self.watched and not ready and time.monotonic() - self.watched < WATCH_S:
             return
         self.watched = time.monotonic()
+        self.ex.find_lost()
         book = {p["position"]["dealId"]: (p.get("market") or {}).get("epic") for p in self.api.positions()}
         own = dashboard.still_open(dashboard.read(self.ex.order_log), f"broker-{self.api.env_name}")
         self.ex.context = {}
         for deal, row in own.items():
             if deal not in book:
+                end, made = self.how_it_ended(deal), dashboard.when(row.get("sent_utc") or row.get("utc"))
+                if end["level"] is None and made and (datetime.now(timezone.utc) - made).total_seconds() < WATCH_S:
+                    continue                            # the account shows a new fill late: it hasn't ended
                 self.ex._log({"action": "ENDED", "strategy": row.get("strategy"), "epic": row.get("epic"),
-                              "position_id": deal, **self.how_it_ended(deal)})
+                              "position_id": deal, **end})
         for market, epic in EPICS.items():
             here = sorted(d for d, e in book.items() if e == epic)
             mine = [d for d in here if d in own]
@@ -474,8 +483,7 @@ class Follower:
                     break
                 continue
             self.last_target[market] = it["target"]
-            self.done = (self.done + [it["id"]])[-200:]
-            self.save(self.done_file, self.done)
+            self.never_again(it["id"])
             self.record_signal(it)
             last = self.known.get(market, it["utc"])    # none on a new installation: they were never for this phone
             missed = [i["id"] for i in mine if i["id"] not in self.done and i["utc"] > last]

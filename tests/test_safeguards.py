@@ -68,10 +68,10 @@ class Broker:
 
     def positions(self):
         out = []
-        for e, d, dr, s in self.held:
+        for e, d, dr, s, *more in self.held:
             q = self.market(e)["snapshot"]
             out.append({"market": {"epic": e, "bid": q["bid"], "offer": q["offer"], "lotSize": 1},
-                        "position": {"dealId": d, "direction": dr, "size": s}})
+                        "position": {"dealId": d, "direction": dr, "size": s, **(more[0] if more else {})}})
         return out
 
     def market(self, epic):

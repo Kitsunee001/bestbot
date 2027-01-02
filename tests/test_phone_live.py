@@ -177,14 +177,14 @@ class Late(Account):
 
     def open_position(self, epic, direction, size, **k):
         super().open_position(epic, direction, size, **k)
-        self.booked = (epic, "D1", direction, size)
+        self.booked = (epic, "D1", direction, size, {"createdDateUTC": datetime.now(timezone.utc).isoformat()[:23]})
         raise TimeoutError("read timed out")
 
 
 def later(f, seconds):
     flag = f.home / "capital" / "UNCONFIRMED"
     st = json.loads(flag.read_text())
-    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()}))
+    flag.write_text(json.dumps({"server_utc": st["utc"], **st, "utc": (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()}))
     return flag
 
 
@@ -206,7 +206,7 @@ def test_an_opening_order_that_never_arrived_stops_blocking_after_25_minutes(tmp
     with pytest.raises(F.StillOpen):
         f.step()
     flag = later(f, CC.GIVE_UP_S + 1)
-    assert not f.ex.unsettled() and not flag.exists() and "was not placed" in sent[-1][1]
+    assert not f.ex.unsettled() and not flag.exists() and "can't be found" in sent[-1][1]
 
 
 def test_an_order_that_never_left_the_phone_is_simply_sent_on_the_next_look(tmp_path):
@@ -276,3 +276,10 @@ def test_the_account_is_read_just_before_a_us_tech_100_order_can_appear(tmp_path
         f.skew = timedelta(0)
         f.watch()
     assert [(t.minute, t.second) for t in asked] == [(30, 1)]
+
+
+def test_a_new_trade_the_account_does_not_show_yet_has_not_ended(tmp_path):
+    f, broker, _ = phone(tmp_path, [intent()])
+    broker.request = lambda *a, **k: {"activities": []}
+    f.step()                                                             # bought, and the list of positions is a moment behind
+    assert broker.opened and broker.held == [] and rows(f, "ENDED") == []

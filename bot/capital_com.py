@@ -108,9 +108,10 @@ ACCOUNT_SHARE = {"daily_loss_stop": 0.25, "max_trade_risk_usd": 0.05, "max_btc_s
 MAX_QUOTE_AGE_S = 120.0         # an older price opens nothing (closing still goes through)
 FRESH_S = 2.0                   # one order doesn't read the account and its positions twice within this time
 SETTLE_UNKNOWN_S = 60.0         # an order without an answer is looked up on the account after this long
-GIVE_UP_S = 25 * 60.0           # an opening one that the account doesn't show counts as never placed only after this
-                                # long: after 60 s it was sent again, and the first could still show up (2027-01-01).
-                                # Longer than a US Tech 100 signal lives, so that one is never sent twice
+GIVE_UP_S = 25 * 60.0           # an opening one that the account doesn't show blocks other orders this long. It is never
+                                # sent again for the same signal: time alone doesn't prove it was refused (2027-01-02)
+LOST_S = 24 * 3600.0            # and it is still looked for this long, in case it shows up late
+MATCH_S = (-5.0, 60.0)          # a position is that order's only if it was created this close to the sending
 OVERNIGHT_RATE = 0.10           # a year: a cautious ceiling for one night's fee in bitcoin's worst-day loss
 TRADING_TX = {"TRADE", "SWAP", "TRADE_COMMISSION", "TRADE_COMMISSION_GSL", "FX_COMMISSION", "TRADE_CORRECTION",
               "TRADE_SLIPPAGE_PROTECTION", "CORPORATE_ACTION", "REBATE", "INACTIVITY_FEE", "NEGATIVE_BALANCE_PROTECTION"}
@@ -341,8 +342,12 @@ class CapitalCom:
             body["stopDistance"] = stop_distance
         if profit_distance:
             body["profitDistance"] = profit_distance
-        ref = self._order("POST", "/api/v1/positions", json=body)
-        return self.confirm(ref.get("dealReference", ""))
+        ref = self._order("POST", "/api/v1/positions", json=body).get("dealReference", "")
+        try:
+            return self.confirm(ref)
+        except Exception as e:
+            e.reference = ref                           # the outcome can still be looked up by it
+            raise
 
     def _order(self, method: str, path: str, **kw) -> dict:
         try:
@@ -368,6 +373,16 @@ class CapitalCom:
     def close_position(self, deal_id: str) -> dict:
         ref = self._order("DELETE", f"/api/v1/positions/{deal_id}")
         return self.confirm(ref.get("dealReference", ""))
+
+    def look_up(self, deal_ref: str) -> dict | None:
+        """What became of an order, by its reference; None when Capital.com doesn't know it (yet)."""
+        try:
+            c = self.request("GET", f"/api/v1/confirms/{deal_ref}")
+        except CapitalError as e:
+            if "HTTP 404" in str(e):
+                return None
+            raise
+        return c if c.get("dealStatus") else None
 
     def confirm(self, deal_ref: str, tries: int = 10) -> dict:
         if not deal_ref:
@@ -539,6 +554,8 @@ class Executor:
         self.account: dict = {}                     # the account as last read
         self._leverages: tuple = (None, {})         # (day, the account's leverage settings)
         self.on_settled = lambda epic, deal_id: None    # told the deal an unanswered opening order turned out to be
+        self.on_gone = lambda signal_id: None       # told a signal whose unanswered order is settled: never sent again
+        self._gone: set = set()                     # those signals
         self._recent: dict = {}                     # this device's last opening fill on each market (recheck_doubles)
         self._deals: dict = {}                      # the last look at each market's deals, for an unanswered order
         self._book: tuple = (-math.inf, [])         # (when, the open positions): see FRESH_S
@@ -712,7 +729,7 @@ class Executor:
         try:
             st = json.loads(flag.read_text())
             epic, sent = st["epic"], datetime.fromisoformat(st["utc"])
-            before = set(st["deals"])
+            set(st["deals"])
         except (OSError, ValueError, KeyError, TypeError):
             return False                                    # an older file or a damaged one: the user checks
         age = (datetime.now(timezone.utc) - sent).total_seconds()
@@ -722,27 +739,79 @@ class Executor:
         if st["action"] == "CLOSE":
             placed = all(d[0] != st["deal_id"] for d in deals)
         else:
-            new = [d for d in deals if d[0] not in before]
-            if any(d[1] != st["direction"] or d[2] > st["size"] + 1e-9 for d in new) or len(new) > 1:   # smaller: a part
-                return False                                # something else was opened too: the user checks
-            placed = bool(new)
-            if not placed and age < GIVE_UP_S:
+            placed, deal = self._became(st)
+            if placed is None and age < GIVE_UP_S:
                 return False
             if placed:
-                self.on_settled(epic, new[0][0])
-            if placed and st.get("stop_pts"):
-                pos = (self.api.position(new[0][0]) or {}).get("position") or {}
-                if "stopLevel" in pos and pos["stopLevel"] is None:
-                    self.alert("Capital.com: check your new position", f"{epic}: Capital.com shows NO stop-loss on the "
-                               f"position whose confirmation was lost. Set it about {st['stop_pts']:g} points away.")
+                self._adopt(st, deal)
+            if st.get("signal_id"):                         # placed too: this may run after target() read the positions
+                self._gone.add(st["signal_id"])
+                self.on_gone(st["signal_id"])
+            if placed is None:                              # shortcut: the last one only, two in a day were never seen
+                swap_in(self.state_dir / "LOST", st)
         what = f"{st['action']} {st['direction']} {st['size']:g} {epic}"
-        self._log({"epic": epic, "action": "RECONCILE", "order": what, "placed": placed, "order_utc": st["utc"],
-                   **({"position_id": new[0][0], "strategy": st.get("strategy"), "direction": st["direction"],
-                       "size": new[0][2]} if placed and st["action"] == "OPEN" else {})})
+        if not (placed and st["action"] == "OPEN"):
+            self._log({"epic": epic, "action": "RECONCILE", "order": what, "placed": placed, "order_utc": st["utc"]})
         flag.unlink(missing_ok=True)
-        self.alert("BestBot: the unanswered order is settled", f"{what} {'was placed' if placed else 'was not placed'}, "
-                   "according to your open positions. BestBot trades again.")
+        self.alert("BestBot: the unanswered order is settled", f"{what} " + (
+            "was placed, according to your account. BestBot trades again." if placed else
+            "was refused by Capital.com. BestBot trades again." if placed is False and st["action"] == "OPEN" else
+            "was not placed, according to your open positions. BestBot trades again." if placed is False else
+            "can't be found on your account. BestBot doesn't send it again and goes on with the next signal. Check your "
+            "positions on Capital.com."))
         return True
+
+    def _became(self, st: dict) -> tuple[bool | None, str | None]:
+        """What an opening order without an answer became: (True, its deal), (False, None) when Capital.com says it was
+        refused, (None, None) when unknown. By its reference when one came back. Otherwise by a position that is new,
+        was created when the order was sent, and has its side, its size (or a part) and its stop-loss and take-profit
+        distances: the same side and size alone could be a trade of yours (2027-01-02)."""
+        if st.get("dealReference"):
+            c = self.api.look_up(st["dealReference"])
+            if c:
+                return (True, opened_deal(c)) if c["dealStatus"] == "ACCEPTED" else (False, None)
+        sent = datetime.fromisoformat(st.get("server_utc") or st["utc"])
+        found = []
+        for p in self._book[1]:
+            pos = p.get("position") or {}
+            if (p.get("market") or {}).get("epic") != st["epic"] or pos.get("dealId") in st["deals"] or \
+                    pos.get("direction") != st["direction"] or float(pos.get("size", 0.0)) > st["size"] + 1e-9:
+                continue
+            try:
+                made = datetime.fromisoformat(str(pos["createdDateUTC"]).replace("Z", "")).replace(tzinfo=timezone.utc)
+                away = [(abs(float(pos["level"]) - float(pos[k])), st[d]) for k, d in
+                        (("stopLevel", "stop_pts"), ("profitLevel", "tp_pts")) if st.get(d)]
+            except (KeyError, TypeError, ValueError):
+                continue                                    # no time, or no stop-loss where the order had one
+            if MATCH_S[0] <= (made - sent).total_seconds() <= MATCH_S[1] and all(abs(a - w) <= 0.05 * w for a, w in away):
+                found.append(pos["dealId"])
+        return (True, found[0]) if len(found) == 1 else (None, None)
+
+    def _adopt(self, st: dict, deal: str) -> None:
+        self._log({"epic": st["epic"], "action": "RECONCILE", "order": f"OPEN {st['direction']} {st['size']:g} {st['epic']}",
+                   "placed": True, "order_utc": st["utc"], "position_id": deal, "strategy": st.get("strategy"),
+                   "direction": st["direction"], "size": next((d[2] for d in self.holdings(st["epic"])[1] if d[0] == deal),
+                                                              st["size"])})
+        self.on_settled(st["epic"], deal)
+
+    def find_lost(self) -> None:
+        """An order given up on that shows up late is BestBot's all the same: recorded, and told to you."""
+        f = self.state_dir / "LOST"
+        try:
+            st = json.loads(f.read_text())
+        except (OSError, ValueError):
+            return
+        if (datetime.now(timezone.utc) - datetime.fromisoformat(st["utc"])).total_seconds() > LOST_S:
+            return f.unlink(missing_ok=True)
+        self.holdings(st["epic"])
+        placed, deal = self._became(st)
+        if placed is None:
+            return
+        f.unlink(missing_ok=True)
+        if placed:
+            self._adopt(st, deal)
+            self.alert("BestBot: a lost order was placed after all", f"OPEN {st['direction']} {st['size']:g} {st['epic']} is on "
+                       "your account. Check it on Capital.com.")
 
     def close_deal(self, name: str, epic: str, deal_id: str, reason: str) -> bool:
         """Close one deal if it is still open. True when it is no longer held."""
@@ -897,7 +966,8 @@ class Executor:
         if want and net and round_size(abs(want), rules) <= 0:
             want = 0.0      # below one step: no position. The $5 band alone kept a $4.57 step forever (2026-12-15)
         same_side = (want > 0 and net > 0) or (want < 0 and net < 0)
-        if (same_side or (want == 0 and net == 0)) and \
+        # two opposite deals of one size are 0 together, and both must be closed (2027-01-02: they stayed open)
+        if (same_side or (want == 0 and not deals)) and \
                 abs(abs(want) - abs(net)) * unit_usd < float(self.cfg["rebalance_min_usd"]):
             return []
         if same_side and abs(round_size(abs(want), rules) - abs(net)) < 1e-9:
@@ -921,6 +991,11 @@ class Executor:
             else:
                 steps = []
             print(f"  {name}: no {'new position' if steps else 'order'} because {blocked}.")
+            if not steps:
+                return []
+        elif self.context.get("signal_id") in self._gone:       # settled a moment ago, in the check above
+            print(f"  {name}: this signal's order had no answer at first, and it is never sent twice.")
+            steps = [s for s in steps if s[0] == "CLOSE"]
             if not steps:
                 return []
         closes = any(s[0] == "CLOSE" for s in steps)
@@ -1098,8 +1173,11 @@ class Executor:
             return None
         flag, order = self.state_dir / "UNCONFIRMED", {
             "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "strategy": name, "epic": epic,
-            "action": kind, "direction": direction, "size": size, "deal_id": deal_id, "stop_pts": stop_pts,
-            "deals": self._deals.get(epic, [])}
+            "action": kind, "direction": direction, "size": size, "deal_id": deal_id, "stop_pts": stop_pts, "tp_pts": tp_pts,
+            "deals": self._deals.get(epic, []), "signal_id": self.context.get("signal_id")}
+        server = getattr(self.api, "server_time", None)     # positions carry Capital.com's time, not this device's
+        if server:
+            order["server_utc"] = server.isoformat()
         self.state_dir.mkdir(parents=True, exist_ok=True)
         # an opening order still unanswered: its record stays, and this close needs none. It names one deal, so the next
         # look simply sees whether that deal is still there and closes it again (2026-12-25: it left a file nothing read)
@@ -1130,7 +1208,7 @@ class Executor:
                 self.alert("BestBot: close not confirmed", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "
                            "BestBot looks again and closes it if it is still open. Check it on Capital.com too.")
                 return None
-            swap_in(flag, {**order, "error": f"{type(e).__name__}: {e}"})
+            swap_in(flag, {**order, "error": f"{type(e).__name__}: {e}", "dealReference": getattr(e, "reference", None)})
             print(f"  {kind} {epic}: outcome unknown ({e}). All orders are blocked until the account shows what happened "
                   f"(BestBot looks after {SETTLE_UNKNOWN_S:.0f} s), or you delete {flag}.")
             self.alert("BestBot: order outcome unknown", f"{kind} {direction} {size:g} {epic}: {type(e).__name__}. "

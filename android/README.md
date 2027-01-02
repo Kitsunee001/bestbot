@@ -33,9 +33,10 @@ automatically" notification shows it is on).
   price, and a market open twice is told once. It closes only its own second order, never one of yours.
 
 - **What it does when something breaks (1.6 and later):**
-  - An order without an answer blocks new orders until the phone has read from your account whether it was placed. An
-    opening order that your account doesn't show counts as never placed only after 25 minutes (60 seconds before 1.16,
-    which could open a coin twice). An order that never left the phone is sent at the next look.
+  - An order without an answer blocks new orders until the phone has read from your account whether it was placed,
+    for 25 minutes at most. An opening order is never sent again for the same signal (1.18; 1.16 and 1.17 sent a coin's
+    again after 25 minutes, older ones after 60 seconds). A position is taken for that order only by its reference, or by
+    its time, side, size, stop-loss and take-profit together. An order that never left the phone is sent at the next look.
   - A US Tech 100 trade the phone opened is closed at 15:31 New York even if GitHub is down (15:50 before 2027-01-01).
     Your own positions stay. Its stop-loss and take-profit rest at Capital.com and need neither GitHub nor the phone.
   - A close order that didn't close the position is tried again.

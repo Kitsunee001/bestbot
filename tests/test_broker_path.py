@@ -209,3 +209,74 @@ def test_a_missing_daily_close_is_read_from_that_sessions_minutes(row):
     feed._cache.clear()
     with pytest.raises(P.FeedError):
         feed.prev_close("QQQ", pd.Timestamp("2026-12-23"))
+
+
+# =============================================================================== an order without an answer (2027-01-02)
+def aged(tmp_path, minutes):
+    flag = tmp_path / "home" / "capital" / "UNCONFIRMED"
+    st = json.loads(flag.read_text())
+    flag.write_text(json.dumps({**st, "utc": (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()}))
+
+
+def look(f):
+    try:
+        f.step()
+    except Exception:                                               # noqa: BLE001 (run() does the same)
+        pass
+
+
+@pytest.mark.parametrize("market,target", [("us100", 1), ("bitcoin", 1)])
+def test_an_unanswered_order_is_sent_once_however_long_it_stays_unknown(fake, tmp_path, market, target):
+    """ChatGPT's case: sent again at 26 minutes. Each look is a restarted app."""
+    fake.equity, fake.faults = 100.0, [("POST", "/positions", "lost")]
+    order = [intent(market, target)]
+    look(phone(fake, tmp_path, order)[0])
+    for minutes in (2, 24, 26):
+        aged(tmp_path, minutes)
+        look(phone(fake, tmp_path, order)[0])
+    for _ in range(3):
+        look(phone(fake, tmp_path, order)[0])
+    assert len(fake.orders()) == 1 and not (tmp_path / "home" / "capital" / "UNCONFIRMED").exists()
+
+
+def test_a_trade_opened_by_hand_after_a_timeout_is_not_taken_for_the_bots(fake, tmp_path):
+    fake.faults = [("POST", "/positions", "lost")]
+    by = (NOW + timedelta(hours=5)).isoformat()
+    look(phone(fake, tmp_path, [intent(close_by=by)])[0])
+    fake.open({"epic": "US100", "direction": "BUY", "size": 0.001})     # yours, seconds later: same side, same size
+    for minutes in (2, 26):
+        aged(tmp_path, minutes)
+        look(phone(fake, tmp_path, [], clock=NOW + timedelta(hours=5, minutes=1))[0])      # the close without GitHub
+    assert len(fake.positions) == 1 and [c for c in fake.orders() if c[0] == "DELETE"] == []
+
+
+@pytest.mark.parametrize("status", ["ACCEPTED", "REJECTED"])
+def test_an_order_whose_reference_came_back_is_settled_by_it(fake, tmp_path, status):
+    if status == "REJECTED":
+        fake.reject = {"US100"}
+    fake.faults = [("GET", "/confirms/", 500)]
+    f, sent = phone(fake, tmp_path, [intent()])
+    look(f)
+    fake.late = 3600                                                # its positions don't show it: the reference does
+    aged(tmp_path, 2)
+    look(f)
+    assert not (tmp_path / "home" / "capital" / "UNCONFIRMED").exists() and len([c for c in fake.orders() if c[0] == "POST"]) == 1
+    assert ("was placed" if status == "ACCEPTED" else "was refused") in " ".join(b for _, b in sent)
+    assert bool(f.ex.order_log.read_text().count('"placed": true')) == (status == "ACCEPTED")
+
+
+def test_an_order_that_shows_up_while_the_next_look_sizes_it_is_not_sent_again(fake, tmp_path):
+    fake.equity, fake.faults = 100.0, [("POST", "/positions", "drop")]
+    f, _ = phone(fake, tmp_path, [intent("bitcoin", 1)])
+    fake.late = 3600
+    look(f)
+    fake.activity.clear()                                           # the history is behind as well
+    aged(tmp_path, 2)
+    real = f.ex._check
+
+    def shows(closing=False):                                       # after target() read the positions
+        fake.late = 0
+        return real(closing)
+    f.ex._check = shows
+    look(f), look(f)
+    assert len([c for c in fake.orders() if c[0] == "POST"]) == 1 and len(f.done) == 1
