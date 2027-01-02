@@ -1,6 +1,6 @@
 {
  "btc_share": 0.0,
- "btc_checked": "2027-01-01",
+ "btc_checked": "2027-01-02",
  "us_day": "2027-01-01",
  "us_done": [],
  "us_pos": 0,
@@ -13,9 +13,9 @@
  "us_model_pnl": 0.0,
  "us_halted": false,
  "alt_ETH-USD_share": 0.0,
- "alt_ETH-USD_checked": "2027-01-01",
+ "alt_ETH-USD_checked": "2027-01-02",
  "alt_XRP-USD_share": 0.0,
- "alt_XRP-USD_checked": "2027-01-01",
+ "alt_XRP-USD_checked": "2027-01-02",
  "health_warned": [],
  "summary_day": "2027-01-01",
  "events_sent": {
@@ -32,15 +32,15 @@
  "events_legs": {},
  "portfolio_breached": [],
  "btc_logged": [
-  "2026-12-31",
+  "2027-01-01",
   0.0
  ],
  "alt_ETH-USD_logged": [
-  "2026-12-31",
+  "2027-01-01",
   0.0
  ],
  "alt_XRP-USD_logged": [
-  "2026-12-31",
+  "2027-01-01",
   0.0
  ],
  "us_ordered": false
