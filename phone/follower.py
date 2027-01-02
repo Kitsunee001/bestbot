@@ -313,8 +313,9 @@ class Follower:
         return max(min(units, self.ex.holdings(epic)[0] + cash / price), 0.0)
 
     def never_again(self, signal_id: str) -> None:
-        self.done = (self.done + [signal_id])[-200:]
-        self.save(self.done_file, self.done)
+        if signal_id not in self.done:
+            self.done = (self.done + [signal_id])[-200:]
+            self.save(self.done_file, self.done)
 
     def own_deal(self, epic: str, deal_id: str) -> None:
         t = self.saved(self.open_file, None)
@@ -482,8 +483,7 @@ class Follower:
                     break
                 continue
             self.last_target[market] = it["target"]
-            self.done = (self.done + [it["id"]])[-200:]
-            self.save(self.done_file, self.done)
+            self.never_again(it["id"])
             self.record_signal(it)
             last = self.known.get(market, it["utc"])    # none on a new installation: they were never for this phone
             missed = [i["id"] for i in mine if i["id"] not in self.done and i["utc"] > last]

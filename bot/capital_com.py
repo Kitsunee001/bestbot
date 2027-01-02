@@ -554,7 +554,7 @@ class Executor:
         self.account: dict = {}                     # the account as last read
         self._leverages: tuple = (None, {})         # (day, the account's leverage settings)
         self.on_settled = lambda epic, deal_id: None    # told the deal an unanswered opening order turned out to be
-        self.on_gone = lambda signal_id: None       # told a signal whose order got no answer: it must never be sent again
+        self.on_gone = lambda signal_id: None       # told a signal whose unanswered order is settled: never sent again
         self._gone: set = set()                     # those signals
         self._recent: dict = {}                     # this device's last opening fill on each market (recheck_doubles)
         self._deals: dict = {}                      # the last look at each market's deals, for an unanswered order
@@ -744,7 +744,7 @@ class Executor:
                 return False
             if placed:
                 self._adopt(st, deal)
-            elif st.get("signal_id"):
+            if st.get("signal_id"):                         # placed too: this may run after target() read the positions
                 self._gone.add(st["signal_id"])
                 self.on_gone(st["signal_id"])
             if placed is None:                              # shortcut: the last one only, two in a day were never seen
@@ -994,7 +994,7 @@ class Executor:
             if not steps:
                 return []
         elif self.context.get("signal_id") in self._gone:       # settled a moment ago, in the check above
-            print(f"  {name}: no new position: this signal's order got no answer, and it is never sent twice.")
+            print(f"  {name}: this signal's order had no answer at first, and it is never sent twice.")
             steps = [s for s in steps if s[0] == "CLOSE"]
             if not steps:
                 return []

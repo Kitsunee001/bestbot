@@ -263,3 +263,20 @@ def test_an_order_whose_reference_came_back_is_settled_by_it(fake, tmp_path, sta
     assert not (tmp_path / "home" / "capital" / "UNCONFIRMED").exists() and len([c for c in fake.orders() if c[0] == "POST"]) == 1
     assert ("was placed" if status == "ACCEPTED" else "was refused") in " ".join(b for _, b in sent)
     assert bool(f.ex.order_log.read_text().count('"placed": true')) == (status == "ACCEPTED")
+
+
+def test_an_order_that_shows_up_while_the_next_look_sizes_it_is_not_sent_again(fake, tmp_path):
+    fake.equity, fake.faults = 100.0, [("POST", "/positions", "drop")]
+    f, _ = phone(fake, tmp_path, [intent("bitcoin", 1)])
+    fake.late = 3600
+    look(f)
+    fake.activity.clear()                                           # the history is behind as well
+    aged(tmp_path, 2)
+    real = f.ex._check
+
+    def shows(closing=False):                                       # after target() read the positions
+        fake.late = 0
+        return real(closing)
+    f.ex._check = shows
+    look(f), look(f)
+    assert len([c for c in fake.orders() if c[0] == "POST"]) == 1 and len(f.done) == 1
