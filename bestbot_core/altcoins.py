@@ -86,12 +86,15 @@ def rule_result(close: pd.Series, share: pd.Series, cost: float) -> pd.Series:
     return held * close.pct_change().fillna(0.0) - cost * held.diff().abs().fillna(0.0) - LINK_FEE * held
 
 
-def rule_results() -> pd.DataFrame:
-    """Bitcoin's and ether's rule results on the saved prices, for the days both have."""
+def rule_results(fill: bool = False) -> pd.DataFrame:
+    """Bitcoin's and ether's rule results on the saved prices, for the days both have. fill: with the days Yahoo lacks
+    from Coinbase, as the targets have them (the saved files hold Yahoo's days only)."""
+    from bestbot_core import backup_prices
     from bot import crypto_trend_paper as CT
+    more = (lambda df, coin: backup_prices.extend(df, coin)[0]) if fill else (lambda df, coin: df)
     out = {}
-    for coin, df in (("BTC-USD", CT.prices("BTC-USD", CT.fetch_forward("BTC-USD", refresh=False)[0])),
-                     ("ETH-USD", coin_prices("ETH-USD", refresh=False)[0])):
+    for coin, df in (("BTC-USD", CT.prices("BTC-USD", more(CT.fetch_forward("BTC-USD", refresh=False)[0], "BTC-USD"))),
+                     ("ETH-USD", more(coin_prices("ETH-USD", refresh=False)[0], "ETH-USD"))):
         x = CT.instrument(df[["open", "high", "low", "close", "volume"]].fillna(0.0), coin)
         out[coin] = rule_result(pd.Series(x["C"], index=x["dates"]), CT.versions(x)[3], LINK_COST[coin])
     return pd.DataFrame(out).dropna()
@@ -100,7 +103,7 @@ def rule_results() -> pd.DataFrame:
 def link(day: str, results: pd.DataFrame | None = None) -> float | None:
     """How closely the two rules moved together over the LINK_DAYS days to `day` (1 = as one). 0 when one of them did
     nothing all that time; None when the prices of that day are missing."""
-    r = rule_results() if results is None else results
+    r = rule_results(fill=True) if results is None else results
     r = r[:day]
     if len(r) < LINK_DAYS or str(r.index[-1].date()) != str(day):
         return None
@@ -183,6 +186,8 @@ def make_pass(s: dict, target_fn=coin_target, A=None, link_fn=link):
             if (st.get("alt_link") or [None])[0] != t["date"]:
                 try:
                     now = link_fn(t["date"])
+                    if now is None:
+                        print(f"  Ether and XRP pause: no price for {t['date']}; the last decision stays", flush=True)
                 except Exception as e:
                     now = None
                     print(f"  Ether and XRP pause not computed ({type(e).__name__}: {e})", flush=True)

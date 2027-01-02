@@ -5,6 +5,7 @@ import sys
 import types
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -178,3 +179,19 @@ def test_the_link_is_the_correlation_of_what_the_two_rules_earned():
     assert AC.link(last, both) == pytest.approx(-1) and AC.link(last, both.assign(**{"ETH-USD": wave})) == pytest.approx(1)
     assert AC.link(last, both.assign(**{"ETH-USD": 0.0})) == 0.0                          # ether's rule did nothing
     assert AC.link("2026-08-01", both) is None and AC.link(str(days[100].date()), both) is None    # no price; too short
+
+
+def test_the_pause_is_decided_on_a_day_only_the_backup_has(monkeypatch):
+    """2 Jan 2027: Yahoo lacked 1 January, the targets had it from Coinbase, and the pause was silently left out."""
+    from bestbot_core import altcoins as AC
+    from bestbot_core import backup_prices as BP
+    from bot import crypto_trend_paper as CT
+    today = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+    days = pd.date_range(end=today - pd.Timedelta(days=1), periods=600, name="date")
+    close = pd.Series(100 * np.exp(np.cumsum(np.random.default_rng(1).normal(0.002, 0.03, 600))), days)
+    bars = pd.DataFrame({k: close for k in ("open", "high", "low", "close")}).assign(volume=1e6)
+    monkeypatch.setattr(CT, "fetch_forward", lambda coin, refresh=True: (bars[:-1], "cached"))
+    monkeypatch.setattr(CT, "prices", lambda coin, fwd, today=None: fwd)
+    monkeypatch.setattr(AC, "coin_prices", lambda coin, refresh=True: (bars[:-1], "cached"))
+    monkeypatch.setattr(BP, "coinbase_daily", lambda product, start, end, get=None: bars[start:])
+    assert AC.link(str(days[-1].date())) > 0.99
