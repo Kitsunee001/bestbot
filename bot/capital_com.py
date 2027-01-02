@@ -97,7 +97,10 @@ DEFAULTS = {"mode": "demo", "epics": {"bitcoin": "", "us100": ""}, "max_order_us
             "auto_trade": False,
             "us100_stop_sigma": 0, "max_trade_risk_usd": 0.5, "stop_slippage_bp": 5.0, "fx_fee_pct": 0.0,
             "btc_stress_drop_pct": 39.0, "max_btc_stress_loss_usd": 10.0}
-COIN_WORST_DAY_PCT = {"ETH-USD": 43.0, "XRP-USD": 55.0,   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
+STOCK_WORST_DAY_PCT = {"NVDA": 18.8, "MSFT": 14.7, "AAPL": 12.9, "AMZN": 14.0, "GOOGL": 12.6, "META": 26.4, "TSLA": 21.1,
+                       "AMD": 24.2, "AVGO": 19.9, "JPM": 15.0, "XOM": 12.2, "WMT": 11.4, "NFLX": 35.1, "PLTR": 21.3}
+                       # the stock holding (bestbot_core/stock_hold.py): each one's worst day, 2010 to 2026
+COIN_WORST_DAY_PCT = {**STOCK_WORST_DAY_PCT, "ETH-USD": 43.0, "XRP-USD": 55.0,   # as bestbot_core/altcoins.py: 12 Mar 2020, 23 Dec 2020
                       "QQQ": 12.0}                        # the slow holding (bestbot_core/slow_us.py): 16 Mar 2020
 MAX_MOVE = {"us100": 0.002}     # an opening order isn't sent when the price moved more than this since it was sized: half
 MAX_MOVE_COIN = 0.01            # of a usual US Tech 100 stop, and 1% for the coins
@@ -923,7 +926,8 @@ class Executor:
             self.equity()
         eq, usd = self.account["equity"], size * lot * price
         key = next((k for k, e in (self.cfg.get("epics") or {}).items() if e == epic), None)
-        kind = {"us100": "INDICES", "QQQ": "SHARES"}.get(key, "CRYPTOCURRENCIES")
+        kind = {"us100": "INDICES", "QQQ": "SHARES", **dict.fromkeys(STOCK_WORST_DAY_PCT, "SHARES")}.get(
+            key, "CRYPTOCURRENCIES")
         lev = self.leverages().get(kind)                # the account's own; the market's margin is only a default
         pct = 100 / lev if lev else rules.get("_margin_pct")
         out = {"market": epic, "balance": round(eq, 2), "currency": self.account.get("currency"),

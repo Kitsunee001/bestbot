@@ -34,6 +34,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bot.capital_com import STOCK_WORST_DAY_PCT
+
 ROOT = Path(__file__).resolve().parents[1]
 BOT_CONFIG = ROOT / "config" / "bot.json"
 PROFILE_FILE = ROOT / "config" / "profiles.json"
@@ -43,7 +45,8 @@ RUNS = ROOT / "logs" / "runs.jsonl"                # one record per hosted run (
 BACKGROUND_LOG = ROOT / "logs" / "background.log"
 LOT_US, LOT_BTC = 0.001, 0.0001         # Capital.com's minimum trade sizes (its market pages, 2026-12-07)
 NDX_PER_QQQ = 41.1                      # US Tech 100 points per QQQ dollar (HistData vs Yahoo closes, 2026-11-13)
-SPREAD_DEFAULTS = {"us100": 3.0, "bitcoin": 50.0, "ETH-USD": 50.0, "XRP-USD": 75.0, "QQQ": 15.0}   # XRP's real spread
+SPREAD_DEFAULTS = {"us100": 3.0, "bitcoin": 50.0, "ETH-USD": 50.0, **dict.fromkeys(STOCK_WORST_DAY_PCT, 35.0),
+                   "XRP-USD": 75.0, "QQQ": 15.0}   # XRP's real spread
 # is 50 bp at every hour (1,830 minutes on the account, 24 Dec 2026): a 50 bp limit refused half of its orders by chance
 EU_CRYPTO_CAP = 2
 SCHEDULED_LATE_MIN = 45                 # scheduled runs (BESTBOT_SCHEDULED=1) start minutes late; alerts still go out
@@ -101,10 +104,14 @@ def settings(profile: str | None = None, account: float | None = None) -> dict:
     slow = cfg.get("slow_us", 0) if profile is None else 0           # the slow QQQ holding (bestbot_core/slow_us.py)
     if isinstance(slow, bool) or not isinstance(slow, (int, float)) or not 0 <= slow <= 1:
         raise SystemExit(f"slow_us in config/bot.json must be between 0 (off) and 1, not {slow!r}.")
+    stocks = cfg.get("stocks", 0) if profile is None else 0          # the 14-stock holding (bestbot_core/stock_hold.py)
+    if isinstance(stocks, bool) or not isinstance(stocks, (int, float)) or not 0 <= stocks <= 1:
+        raise SystemExit(f"stocks in config/bot.json must be between 0 (off) and 1, not {stocks!r}.")
     return {"profile": name, "account_usd": acct, **p, "max_spread_bp": {**SPREAD_DEFAULTS, **cfg.get("max_spread_bp", {})},
             "us100_exits": cfg.get("us100_exits", "rule"), "us100_target_r": float(cfg.get("us100_target_r", 3.0)),
             "us100_gap_filter": bool(cfg.get("us100_gap_filter", False)),
             "us100_exit_time": cfg.get("us100_exit_time", "16:00"), "alt_coins": alts, "w_us": w_us, "slow_us": float(slow),
+            "stocks": float(stocks),
             "alt_usd": {c: acct * cw for c, cw in alts.items()},
             "btc_usd": acct * p["w_btc"] * p["lev_btc"], "us100_usd": acct * w_us * p["lev_us"]}
 
@@ -453,6 +460,8 @@ def run(argv: list[str], execute: bool = False) -> None:
         portfolio_risk.guard_alerts(A)
         from bestbot_core import slow_us
         slow_us.wrap(A, s)                              # the slow QQQ holding, off unless slow_us is set (iteration 48)
+        from bestbot_core import stock_hold
+        stock_hold.wrap(A, s)                           # the 14-stock holding, off unless stocks is set (2027-01-02)
         if portfolio_risk.halted():
             print(f"PORTFOLIO HALT ON: {portfolio_risk.halted()['reason']}. Entry alerts are marked; delete "
                   "state/portfolio_halt.json to resume.", flush=True)

@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 from bot import shared_config
+from bot.capital_com import STOCK_WORST_DAY_PCT
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE = ROOT / "state" / "trades.json"
@@ -89,7 +90,7 @@ def install(A, s: dict) -> None:
     """Hosted runs only: record what bot.alerts' trade() and brackets.bracket_order() would send (they still run)."""
     from bestbot_core import brackets
     trade, order = A.trade, brackets.bracket_order
-    spread = s["max_spread_bp"]
+    spread, shares = s["max_spread_bp"], ("QQQ", *STOCK_WORST_DAY_PCT)
     safely(publish_config)
 
     def recorded_trade(ex, key, name, target, usd, reason, stop_frac=None):
@@ -98,9 +99,9 @@ def install(A, s: dict) -> None:
             # Bitcoin, ether and XRP decide once a day, but every hosted run repeats them (2026-12-19: 20-26 identical
             # intents a day each, every one a login and three reads on the phone). Their due time is the UTC day, so a
             # repeat has the same id and isn't published again; a new target, or the next day, still is.
-            due = now if key == "us100" else now.floor("30min" if key == "QQQ" else "D")
-            # the slow QQQ holding never takes the margin of a US Tech 100 trade (bestbot_core/slow_us.py)
-            more = {"reserve_usd": round(s["us100_usd"] / s["lev_us"], 2)} if key == "QQQ" else {}
+            due = now if key == "us100" else now.floor("30min" if key in shares else "D")
+            # shares never take the margin of a US Tech 100 trade (bestbot_core/slow_us.py, stock_hold.py)
+            more = {"reserve_usd": round(s["us100_usd"] / s["lev_us"], 2)} if key in shares else {}
             safely(lambda: record(key, target, usd, reason, due, stop_frac, None, spread.get(key), **more))
         return trade(ex, key, name, target, usd, reason, stop_frac)
 
