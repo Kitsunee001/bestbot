@@ -37,6 +37,9 @@ def worst_in_backtest(sleeve: str, path: Path = BACKTEST) -> float:
     if sleeve == "slow_us":                                 # tested in iteration 48, not in this file
         from bestbot_core import slow_us
         return slow_us.WORST_DROP
+    if sleeve == "stocks":
+        from bestbot_core import stock_hold
+        return stock_hold.WORST_DROP
     return float(json.loads(path.read_text())["sleeves"][sleeve]["full"]["max_dd"])
 
 
@@ -68,6 +71,10 @@ def forward_returns(s: dict) -> dict[str, tuple[str, str, pd.Series]]:
         from bestbot_core import slow_us
         tomorrow = pd.Timestamp.now().normalize() + pd.Timedelta(days=1)
         out["slow_us"] = (slow_us.NAME, "slow_us", since(slow_us.returns(slow_us.closes(tomorrow, refresh=False))))
+    if s.get("stocks"):
+        from bestbot_core import stock_hold
+        tomorrow = pd.Timestamp.now().normalize() + pd.Timedelta(days=1)
+        out["stocks"] = (stock_hold.NAME, "stocks", since(stock_hold.returns(stock_hold.closes(tomorrow, refresh=False))))
     return out
 
 

@@ -58,7 +58,8 @@ def model_returns(s: dict, rows: dict | None = None) -> pd.Series:
     from bestbot_core import health
     rows = health.forward_returns(s) if rows is None else rows
     w = {"btc": s["w_btc"] * s["lev_btc"], "alts": sum((s.get("alt_coins") or {}).values()),
-         "us100": s.get("w_us", 1 - s["w_btc"]) * s["lev_us"], "slow_us": s.get("slow_us", 0.0)}
+         "us100": s.get("w_us", 1 - s["w_btc"]) * s["lev_us"], "slow_us": s.get("slow_us", 0.0),
+         "stocks": s.get("stocks", 0.0)}
     parts = [r * w[k] for k, (_n, _b, r) in rows.items() if k in w and len(r)]
     if not parts:
         return pd.Series(dtype=float)
@@ -156,6 +157,9 @@ def exposure(s: dict, st: dict) -> list[dict]:
         from bestbot_core import slow_us
         rows.append({"market": "US Tech 100 slow", "worst": slow_us.WORST_DAY,
                      "usd": float(st.get("qqq_share") or 0.0) * s["slow_us"] * s["account_usd"]})
+    if s.get("stocks"):
+        from bestbot_core import stock_hold
+        rows.append({"market": stock_hold.NAME, "usd": float(st.get("stocks_usd") or 0.0), "worst": stock_hold.WORST_DAY})
     if st.get("us_pos"):
         rows.append({"market": "US Tech 100", "usd": s["us100_usd"],
                      "worst": float(st.get("us_entry_sigma") or 0.01) * float(s.get("us_stop_sigma") or 1.0)})
